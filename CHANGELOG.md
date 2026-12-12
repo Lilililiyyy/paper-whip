@@ -1,6 +1,6 @@
 # 版本记录
 
-## 0.2.0 · 本地预览版
+## [0.2.0 · Windows 预览版](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.0)
 
 - Windows x64 提供 MSI 与 ZIP 两种分发方式，包含后端、原生桌面程序和前端。Git、Pandoc、WebView2 可通过附带的依赖安装脚本逐项安装。
 - 保存 Word 后更新文字、图片、表格及章节进度。写作台支持导入大纲、分配目标、查看写作热力图与 Markdown 日报。

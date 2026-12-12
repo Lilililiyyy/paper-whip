@@ -3,7 +3,7 @@
   <h1>Paper Whip · 论文小皮鞭</h1>
   <p><strong>给 Word 论文装一个桌面进度条。写了多少字、添了几张图、还差几个表，保存后就能看到。</strong></p>
   <p>Windows x64　·　Word .docx　·　无需 AI 密钥　·　AGPL-3.0-only</p>
-  <p><a href="docs/msi.md">安装 Windows 版</a>　 /　 <a href="docs/windows.md">使用 ZIP 版</a>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
+  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.0">下载 Windows 预览版 v0.2.0</a></strong>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
 </div>
 
 ![用虚构数据演示一次 Word 保存。新增 120 字、1 张图和 1 个表格后，今日进度从 0% 变为 80%。](docs/images/demo.gif)
@@ -16,8 +16,8 @@
 
 ## 第一次使用
 
-1. **选择 Windows 版本。** 有安装包时双击 `.msi`，或将 Windows x64 压缩包完整解压后运行 `PaperWhip.exe`。两者都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。源码压缩包请按[开发指南](docs/guide.md)构建。
-2. **选一份稿件。** 下载[虚构的 Word 样稿](docs/example/paper-whip-demo.docx)，另存副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。
+1. **选择 Windows 版本。** 下载 [MSI 安装包](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.0/Paper-Whip-0.2.0-windows-x64.msi)，按[安装说明](docs/msi.md)操作。也可下载 [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.0/Paper-Whip-0.2.0-windows-x64.zip)，[完整解压](docs/windows.md)后运行 `PaperWhip.exe`。预览版未签名，请先核对[发布页](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.0)上的 SHA-256。两种版本都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。
+2. **选一份稿件。** 将随包附带的 [Word 样稿](docs/example/paper-whip-demo.docx)另存为副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。等「进度与日报」出现最近快照时间后再开始修改。
 3. **在 Word 里改几行并保存。** 等约 4 秒，再点开悬浮栏。想看完整的进度圈，可在「写作台」导入大纲，填写主题、截止日期和各项目标。[照着样稿复现 80%](docs/sample.md)。
 4. **收工前点「总结今日」。** 在「进度与日报」查看本地 Markdown 日报、章节进度和最近 91 天的写作记录。
 
