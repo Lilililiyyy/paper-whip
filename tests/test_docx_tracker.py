@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import time
+from threading import Event
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
@@ -130,6 +131,22 @@ def test_concurrent_scans_share_one_history(settings):
         results = list(pool.map(lambda tracker: tracker.scan(now), [Tracker(settings), Tracker(settings)]))
     assert sorted(results) == [0, 1]
     assert Tracker(settings).day(DAY)["snapshots"] == 1
+
+
+def test_first_selected_file_scan_skips_word_save_delay(settings, monkeypatch):
+    settings.paper_file = settings.paper_dir / "初稿.docx"
+    settings.debounce_seconds = 60
+    tracker = Tracker(settings)
+    scanned = Event()
+    monkeypatch.setattr(tracker, "scan", scanned.set)
+    tracker.start()
+    try:
+        assert scanned.wait(3)
+        scanned.clear()
+        tracker._wake.set()
+        assert not scanned.wait(0.15)
+    finally:
+        tracker.stop()
 
 
 @pytest.mark.parametrize("single_document", [False, True])

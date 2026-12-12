@@ -158,7 +158,7 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "退出 Paper Whip", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &island, &reset, &quit])?;
     let mut tray = TrayIconBuilder::with_id("paper-whip")
-        .tooltip("Paper Whip · 论文小皮鞭")
+        .tooltip("Paper Whip 论文小皮鞭")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -251,7 +251,7 @@ fn main() {
                     .permission("allow-open-activity"),
             )?;
             desktop_window(app.handle(), &origin, WORKSPACE)
-                .title("Paper Whip · 论文小皮鞭")
+                .title("Paper Whip 论文小皮鞭")
                 .inner_size(1150.0, 790.0)
                 .min_inner_size(780.0, 570.0)
                 .prevent_overflow()

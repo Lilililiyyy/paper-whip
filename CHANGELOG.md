@@ -1,5 +1,12 @@
 # 版本记录
 
+## [Paper Whip v0.2.1 论文小皮鞭](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.1)
+
+- 首次选定稿件后立即开始扫描，设置页显示快照时间和「查看进度与日报」入口。后续保存仍会等 Word 写完文件。
+- 在设置页点「配置 AI」可直达模型表单。测试结果和「保存设置」保持可见，连接失败时会提示检查密钥、模型、额度或网络。
+- 可在界面移除已存的 API 密钥。更换模型服务的协议、主机或端口时，需要重新填写或移除原密钥。使用 0.2.0 时，请在测试或保存新服务地址前主动填写对应的密钥。
+- 修复了无 winget 时误报缺少依赖、无效 WebView2 版本漏报、部分安装失败被判为成功的问题。手动安装提示中提供对应组件的下载地址。
+
 ## [0.2.0 · Windows 预览版](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.0)
 
 - Windows x64 提供 MSI 与 ZIP 两种分发方式，包含后端、原生桌面程序和前端。Git、Pandoc、WebView2 可通过附带的依赖安装脚本逐项安装。

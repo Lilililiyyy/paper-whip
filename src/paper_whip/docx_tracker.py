@@ -507,11 +507,16 @@ class Tracker:
         return self._manifest(self._head())["last_document_snapshot"]
 
     def _watch(self):
+        # Capture the selected draft before the user's first edit. Only subsequent
+        # filesystem notifications need to wait for Word to finish saving.
+        initial = self.paper_file is not None
         while not self._stop.is_set():
             self._wake.wait()
             self._wake.clear()
-            while not self._stop.is_set() and self._wake.wait(self.debounce_seconds):
-                self._wake.clear()
+            if not initial:
+                while not self._stop.is_set() and self._wake.wait(self.debounce_seconds):
+                    self._wake.clear()
+            initial = False
             if not self._stop.is_set():
                 try:
                     self.scan()
@@ -528,8 +533,8 @@ class Tracker:
         observer.start()
         self._observer = observer
         self._worker = threading.Thread(target=self._watch, name="paper-whip-docx", daemon=True)
-        self._worker.start()
         self._wake.set()
+        self._worker.start()
 
     def stop(self):
         if self._observer is None:

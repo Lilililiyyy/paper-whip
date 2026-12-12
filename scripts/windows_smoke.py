@@ -1,5 +1,6 @@
 """Exercise bundled Python, DOCX, Git, Pandoc and local HTTP without opening a GUI."""
 
+from datetime import datetime
 from pathlib import Path
 import re
 import socket
@@ -31,11 +32,15 @@ def check_bundle() -> None:
         with socket.create_server(("127.0.0.1", 0)) as listener:
             port = listener.getsockname()[1]
         config = Settings(paper_file=sample, data_dir=root / ".paper-whip", reports_dir=root / "reports",
-                          web_port=port, toast_enabled=False)
+                          web_port=port, aw_url="http://127.0.0.1:1", toast_enabled=False)
         workspace = Workspace(root / "config.yaml", config)
         services = workspace.active()
         if services.tracker.scan() != 1:
             raise RuntimeError("DOCX snapshot failed")
+        day = datetime.now(config.tz).date()
+        report = services.reports.generate(day, use_ai=False).read_text(encoding="utf-8")
+        if "本地规则复盘" not in report or "今日净增" not in report:
+            raise RuntimeError("Local daily report unavailable")
         server = WebServer(config, services.tracker, services.reports, services.runtime, workspace=workspace)
         server.start()
         try:

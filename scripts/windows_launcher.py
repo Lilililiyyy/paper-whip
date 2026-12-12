@@ -35,7 +35,7 @@ def missing_dependencies() -> list[str]:
 
 
 def alert(message: str) -> None:
-    ctypes.windll.user32.MessageBoxW(None, message, "Paper Whip · 论文小皮鞭", 0x30)
+    ctypes.windll.user32.MessageBoxW(None, message, "Paper Whip 论文小皮鞭", 0x30)
 
 
 def start() -> int:

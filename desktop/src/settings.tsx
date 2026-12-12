@@ -66,12 +66,16 @@ function AutostartSetting({ active }: { active: boolean }) {
   </section>;
 }
 
-export function SettingsEditor({ onSave, active, date, activityRevision }: {
+export function SettingsEditor({ onSave, active, date, activityRevision, trackedFile, lastSnapshot, onShowProgress }: {
   onSave: () => void;
   active: boolean;
   date?: string;
   activityRevision?: number;
+  trackedFile?: string | null;
+  lastSnapshot?: string | null;
+  onShowProgress: () => void;
 }) {
+  const modelPanel = useRef<HTMLElement>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [edits, setEdits] = useState<SettingsPatch>({});
   const [confirmDiff, setConfirmDiff] = useState(false);
@@ -91,6 +95,7 @@ export function SettingsEditor({ onSave, active, date, activityRevision }: {
   if (!settings) return notice.error ? <Feedback text={notice.message} error /> : <div className="panel"><Spinner /> 正在读取设置</div>;
 
   function update<K extends keyof SettingsPatch>(key: K, value: SettingsPatch[K]) {
+    setNotice({ message: "", error: false });
     setEdits((prior) => ({ ...prior, [key]: value }));
   }
 
@@ -118,12 +123,23 @@ export function SettingsEditor({ onSave, active, date, activityRevision }: {
   }
 
   function list(key: Lists, label: string, rows = 3) {
-    return <label key={key}>{label}<textarea aria-label={label} rows={rows} value={lineEdits[key] ?? (fields[key] ?? []).join("\n")} onChange={(event) => setLineEdits((prior) => ({ ...prior, [key]: event.target.value }))} /></label>;
+    return <label key={key}>{label}<textarea aria-label={label} rows={rows} value={lineEdits[key] ?? (fields[key] ?? []).join("\n")} onChange={(event) => {
+      setNotice({ message: "", error: false });
+      setLineEdits((prior) => ({ ...prior, [key]: event.target.value }));
+    }} /></label>;
   }
 
   return <div className="settings-layout">
-    <div className="form-actions panel">
-      <div><h2>工作区设置</h2><p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : "选择一份稿件，并管理提醒与云端服务。"}</p></div>
+    <div className="form-actions panel settings-actions">
+      <div className="settings-result">
+        {notice.message ? <Feedback text={notice.message} error={notice.error} />
+          : <p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : "选择稿件后，点「保存设置」开始跟踪。"}</p>}
+      </div>
+      <button type="button" className="text-button model-link" onClick={() => {
+        const panel = modelPanel.current;
+        panel?.scrollIntoView({ block: "start" });
+        panel?.querySelector("input")?.focus({ preventScroll: true });
+      }}><Cloud size={15} />配置 AI</button>
       <button className="primary" type="button" disabled={!dirty || needsConfirmation || Boolean(pending) || ruleBusy} onClick={() => void run("save", async () => {
         await request("/api/settings", "PUT", enablingDiff ? { ...patch, confirm_diff: confirmDiff } : patch);
         setConfirmDiff(false);
@@ -134,15 +150,21 @@ export function SettingsEditor({ onSave, active, date, activityRevision }: {
         onSave();
       })}>{pending === "save" ? <Spinner /> : <Save size={17} />}保存设置</button>
     </div>
-    <Feedback text={notice.message} error={notice.error} />
     <fieldset className="settings-grid" disabled={Boolean(pending)}>
       <section className="panel settings-paper">
-        <div className="panel-head"><div><h2><FolderOpen size={19} />跟踪稿件</h2><p>本机快照包含 Word 原稿。首次选定后，请等「进度与日报」显示最近快照时间再开始修改。</p></div></div>
+        <div className="panel-head"><div><h2><FolderOpen size={19} />跟踪稿件</h2><p>快照会在本机保留 Word 原稿。等首次快照完成后再修改，才能统计这次新增的内容。</p></div></div>
         <div className="document-path"><label htmlFor="word-file">Word 文件路径</label><div className="path-field"><input id="word-file" value={fields.paper_file ?? ""} placeholder="D:/论文/稿件.docx" onChange={(event) => update("paper_file", event.target.value || null)} />
           {native && <button className="secondary" type="button" onClick={() => void run("pick", async () => {
             const selected = await native?.invoke<string | null>("pick_docx");
             if (selected) update("paper_file", selected);
           })}><FolderOpen size={16} />选择文件</button>}</div></div>
+        {fields.paper_file && fields.paper_file === settings.paper_file &&
+          <div className="snapshot-note" role="status">
+            <span>{trackedFile === fields.paper_file && lastSnapshot
+              ? `最近快照 ${lastSnapshot.slice(0, 16).replace("T", " ")}。现在可以修改稿件并保存。`
+              : "正在等待首次快照。若长时间未完成，请确认 Word 能打开这份稿件，再到「进度与日报」点「立即快照」。"}</span>
+            <button className="text-button" type="button" onClick={onShowProgress}>查看进度与日报</button>
+          </div>}
         {list("excludes", "忽略的章节标题（每行一项）", 2)}
       </section>
 
@@ -166,18 +188,21 @@ export function SettingsEditor({ onSave, active, date, activityRevision }: {
           })}>保存高级匹配设置</button>
       </ActivityRulesPanel>
 
-      <section className="panel form-stack">
-        <div className="panel-head"><div><h2><Cloud size={19} />云端模型</h2><p>用于计划生成、复盘和升级提醒。</p></div></div>
+      <section className="panel form-stack" ref={modelPanel}>
+        <div className="panel-head"><div><h2><Cloud size={19} />云端模型</h2><p>本地日报无需密钥。要启用 AI 复盘，填写兼容 OpenAI 的服务信息，测试并保存后再点「总结今日」。</p></div></div>
         <label>API 地址<input type="url" value={fields.llm_base_url} onChange={(event) => update("llm_base_url", event.target.value)} placeholder="https://api.openai.com/v1" /></label>
         <label>模型名称<input value={fields.llm_model} onChange={(event) => update("llm_model", event.target.value)} /></label>
-        <label>API 密钥<input type="password" autoComplete="off" value={edits.llm_api_key ?? ""} onChange={(event) => update("llm_api_key", event.target.value || undefined)} placeholder={settings.llm_key_configured ? "已配置，填写可更换" : "输入 API 密钥"} /></label>
+        <label>API 密钥<input type="password" autoComplete="off" value={edits.llm_api_key ?? ""} onChange={(event) => update("llm_api_key", event.target.value || undefined)} placeholder={edits.llm_api_key === "" ? "保存后移除密钥" : settings.llm_key_configured ? "已配置，填写可更换" : "输入 API 密钥"} /></label>
+        {settings.llm_key_configured && <button type="button" className="text-button align-start"
+          onClick={() => update("llm_api_key", edits.llm_api_key === "" ? undefined : "")}>
+          {edits.llm_api_key === "" ? "撤销移除" : "移除已保存的密钥"}</button>}
         <div className="fields duo">
           <label>提醒语气<select value={fields.persona} onChange={(event) => update("persona", event.target.value)}><option>严厉导师</option><option>毒舌督工</option><option>温和鼓励</option></select></label>
           {numeric("llm_timeout", "请求超时（秒）", 1)}
         </div>
         <button className="secondary align-start" type="button" onClick={() => void run("llm", async () => {
           await request("/api/settings/test-llm", "POST", patch);
-          setNotice({ message: "模型连接成功。", error: false });
+          setNotice({ message: dirty ? "模型连接成功。点「保存设置」后生效。" : "模型连接成功。", error: false });
         })}>{pending === "llm" ? <Spinner /> : <Radio size={16} />}测试当前配置</button>
       </section>
 

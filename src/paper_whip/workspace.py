@@ -5,6 +5,7 @@ from datetime import datetime, time
 from io import StringIO
 from pathlib import Path
 from threading import RLock
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import yaml
@@ -34,6 +35,16 @@ SETTINGS_KEYS = {
 ENV_KEYS = {"llm_api_key", "llm_base_url", "llm_model", "webhook_url"}
 ACTIVITY_RULE_KEYS = {"activity_rules", "research_patterns", "slack_patterns", "writing_apps", "message_apps"}
 ACTIVITY_KEYS = ACTIVITY_RULE_KEYS | {"activity_categories"}
+
+
+def _model_origin(address: str) -> tuple[str, str | None, int]:
+    url = urlsplit(address)
+    try:
+        port = url.port
+    except ValueError:
+        raise ValueError("请检查 API 地址中的端口号。") from None
+    default_port = 443 if url.scheme == "https" else 80
+    return url.scheme, url.hostname, default_port if port is None else port
 
 
 def paper_key(settings: Settings) -> str:
@@ -131,6 +142,10 @@ class Workspace:
             path = Path(values["paper_file"]).expanduser()
             values["paper_file"] = (self.path.parent / path).resolve()
         config = Settings.model_validate(values)
+        if "llm_base_url" in patch:
+            origin = _model_origin(config.llm_base_url)
+            if "llm_api_key" not in patch and current.llm_api_key and origin != _model_origin(current.llm_base_url):
+                raise ValueError("模型服务地址已更换。请为新地址重新填写 API 密钥，旧密钥不会自动发送。")
         if patch.keys() & {"activity_rules", "activity_categories"}:
             assignable = {group.id for group in config.activity_categories if group.id != "writing"}
             if any(category_id(rule.category) not in assignable for rule in config.activity_rules):
@@ -373,8 +388,7 @@ class Workspace:
         model = LanguageModel(self.candidate(patch))
         if not model.enabled:
             raise ValueError("填写 API 密钥和模型后再测试")
-        if not model.complete("只回复 OK。", {"message": "Paper Whip connectivity test"}):
-            raise RuntimeError("模型没有返回内容，请检查基础地址、模型与额度。")
+        model.test_connection()
 
     def test_webhook(self, patch: dict):
         settings = self.candidate(patch)

@@ -64,18 +64,37 @@ class LanguageModel:
 
     def complete_plan(self, system: str, data: dict, operation: str) -> str:
         timeout = self.config.llm_timeout if operation == "rewrite" else max(90, self.config.llm_timeout)
+        return self._checked_request(system, data, timeout, operation)
+
+    def test_connection(self) -> None:
+        reply = self._checked_request("只回复 OK。", {"message": "Paper Whip connectivity test"},
+                                      self.config.llm_timeout, "test")
+        if not reply:
+            raise ModelFailure("model_empty", "已连接到模型服务，但没有收到文字回复。请核对模型名称和 API 地址。")
+
+    def _checked_request(self, system: str, data: dict, timeout: float, operation: str) -> str:
         started = monotonic()
         try:
             return self._request(system, data, timeout)
         except APITimeoutError:
-            failure = ModelFailure("model_timeout", f"模型请求超过 {timeout:g} 秒。可以保留当前内容并重试。", 504)
+            failure = ModelFailure("model_timeout", f"模型请求超过 {timeout:g} 秒。请检查网络或调高请求超时后重试。", 504)
         except APIConnectionError:
-            failure = ModelFailure("model_connection", "连接模型服务失败。请检查网络和已保存的基础地址。")
+            failure = ModelFailure("model_connection", "连接模型服务失败。请检查网络和 API 地址。")
         except APIStatusError as error:
-            failure = ModelFailure("model_upstream", f"模型服务返回 HTTP {error.status_code}。请检查已保存的配置或稍后重试。")
+            status = error.status_code
+            hint = {
+                400: "请检查模型名称及服务是否兼容 OpenAI 对话接口。",
+                401: "身份验证失败。请确认 API 密钥仍然有效，且属于当前服务。",
+                403: "访问被拒绝。请确认 API 密钥有权使用所选模型。",
+                404: "找不到接口或模型。请核对 API 地址和模型名称。",
+                429: "请求过于频繁或额度不足。请检查可用额度，或稍后重试。",
+            }.get(status, "请检查服务配置或稍后重试。")
+            # Service error bodies can echo keys or manuscript text.
+            failure = ModelFailure("model_upstream", f"模型服务返回 HTTP {status}。{hint}",
+                                   status if operation == "test" and 400 <= status < 600 else 502)
         except (OpenAIError, ValueError, AttributeError):
-            failure = ModelFailure("model_upstream", "模型服务调用失败。请检查已保存的配置或稍后重试。")
-        log.warning("论文规划模型调用失败（operation=%s code=%s elapsed=%.1fs）",
+            failure = ModelFailure("model_upstream", "模型服务调用失败。请检查服务配置或稍后重试。")
+        log.warning("模型调用失败（operation=%s code=%s elapsed=%.1fs）",
                     operation, failure.code, monotonic() - started)
         raise failure from None
 

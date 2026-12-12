@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from docx import Document
 from fastapi.testclient import TestClient
+import pytest
 import yaml
 
 from paper_whip.config import Settings, load_settings
@@ -29,6 +30,84 @@ def document(path):
     value.add_heading("Implementation", 2)
     value.add_paragraph("Alpha beta gamma.")
     value.save(path)
+
+
+@pytest.fixture
+def model_settings_client(tmp_path, monkeypatch):
+    for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(paper_dir=tmp_path, data_dir=tmp_path / "data", reports_dir=tmp_path / "reports")
+    workspace = Workspace(tmp_path / "config.yaml", settings)
+    services = workspace.active()
+    app = create_app(settings, services.tracker, services.reports, workspace=workspace)
+    with TestClient(app, base_url="http://127.0.0.1", headers=ORIGIN) as client:
+        yield client
+
+
+@pytest.mark.parametrize(("reply", "status", "hint"), [
+    (401, 401, "API 密钥"), (403, 403, "有权"), (404, 404, "模型名称"), (429, 429, "额度"),
+    ("offline", 502, "网络和 API 地址"), ("timeout", 504, "7 秒"), (200, 502, "没有收到文字回复"),
+])
+def test_model_connection_explains_failures_without_echoing_secrets(
+    model_settings_client, monkeypatch, tmp_path, caplog, reply, status, hint,
+):
+    def service(_transport, request):
+        assert request.extensions["timeout"]["read"] == 7
+        if reply == "offline":
+            raise httpx.ConnectError("private-service-detail", request=request)
+        if reply == "timeout":
+            raise httpx.ReadTimeout("private-service-detail", request=request)
+        if reply == 200:
+            return httpx.Response(200, json={"choices": []})
+        return httpx.Response(reply, json={"error": {"message": "private-service-detail sample-key"}})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", service)
+    patch = {"llm_model": "sample", "llm_api_key": "sample-key", "llm_timeout": 7,
+             "llm_base_url": "https://models.example.test/v1"}
+    response = model_settings_client.post("/api/settings/test-llm", json=patch)
+    assert response.status_code == status
+    assert hint in response.json()["detail"]
+    if isinstance(reply, int) and reply >= 400:
+        assert f"HTTP {reply}" in response.json()["detail"]
+    assert all(secret not in response.text + caplog.text for secret in ("private-service-detail", "sample-key"))
+    assert not (tmp_path / ".env").exists()
+
+
+def test_model_connection_and_save_require_explicit_key_on_origin_change(
+    model_settings_client, monkeypatch, tmp_path,
+):
+    requests = []
+
+    def service(_transport, request):
+        requests.append((request.url.host, request.headers["Authorization"]))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", service)
+    web = model_settings_client
+    path = tmp_path / "config.yaml"
+    start = {"llm_base_url": "https://localhost/v1", "llm_api_key": "old-key", "llm_model": "sample"}
+    web.put("/api/settings", json=start).raise_for_status()
+    for address in ("http://localhost/v1", "https://localhost:8443/v1", "https://other.example.test/v1"):
+        patch = {"llm_base_url": address}
+        for result in (web.post("/api/settings/test-llm", json=patch), web.put("/api/settings", json=patch)):
+            assert result.status_code == 422
+            assert "重新填写 API 密钥" in result.json()["detail"]
+            assert "old-key" not in result.text
+    assert requests == [] and load_settings(path).llm_base_url == start["llm_base_url"]
+    same = {"llm_base_url": "https://LOCALHOST:443/v2"}
+    web.post("/api/settings/test-llm", json=same).raise_for_status()
+    web.put("/api/settings", json=same).raise_for_status()
+    replacement = {"llm_base_url": "https://other.example.test/v1", "llm_api_key": "new-key"}
+    web.post("/api/settings/test-llm", json=replacement).raise_for_status()
+    assert load_settings(path).llm_api_key.get_secret_value() == "old-key"
+    web.put("/api/settings", json=replacement).raise_for_status()
+    web.post("/api/settings/test-llm", json={}).raise_for_status()
+    assert requests == [("localhost", "Bearer old-key"), ("other.example.test", "Bearer new-key"),
+                        ("other.example.test", "Bearer new-key")]
+    clear = {"llm_base_url": start["llm_base_url"], "llm_api_key": ""}
+    assert web.post("/api/settings/test-llm", json=clear).status_code == 422
+    assert web.put("/api/settings", json=clear).json()["llm_key_configured"] is False
+    assert load_settings(path).llm_api_key is None
 
 
 def test_settings_default_to_metadata_and_only_confirm_new_diff_opt_in(tmp_path):

@@ -32,6 +32,7 @@ export function Workspace() {
   function navigate(next: Tab) {
     history.replaceState(null, "", `#${next}`);
     setTab(next);
+    window.scrollTo(0, 0);
   }
 
   return <div className="workspace-shell">
@@ -50,7 +51,8 @@ export function Workspace() {
       <div hidden={tab !== "plan"}>{dashboard ? <PlanEditor dashboard={dashboard} onSave={() => void refresh()} onConfigure={() => navigate("settings")} /> : <div className="loading-document"><Spinner /> 正在读取稿件和计划</div>}</div>
       <div hidden={tab !== "progress"}><h1 className="workbench-title">进度与日报</h1><ProgressView active={tab === "progress"} dashboard={dashboard} refresh={() => void refresh()} /></div>
       <div hidden={tab !== "settings"}><h1 className="workbench-title">设置</h1><SettingsEditor active={tab === "settings"} date={dashboard?.date}
-        activityRevision={dashboard?.activity_revision} onSave={() => void refresh()} /></div>
+        activityRevision={dashboard?.activity_revision} onSave={() => void refresh()}
+        trackedFile={dashboard?.paper_file} lastSnapshot={dashboard?.last_snapshot} onShowProgress={() => navigate("progress")} /></div>
     </main>
   </div>;
 }

@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 WIX_HASH = "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"
 UPGRADE_CODE = UUID("92bdca4b-9f2b-43a8-b531-30910ba2820a")
-PRODUCT_NAME = "Paper Whip · 论文小皮鞭"
+PRODUCT_NAME = "Paper Whip 论文小皮鞭"
 WIX_NS = "http://schemas.microsoft.com/wix/2006/wi"
 SHORTCUTS = {
     "Paper Whip": "PaperWhip.exe",
@@ -57,7 +57,7 @@ def author(source: Path, version: str) -> tuple[ET.Element, dict[str, Path]]:
     ET.SubElement(product, "Package", InstallerVersion="500", Compressed="yes", SummaryCodepage="936",
                   InstallScope="perUser", InstallPrivileges="limited")
     ET.SubElement(product, "MajorUpgrade", Schedule="afterInstallInitialize",
-                  DowngradeErrorMessage="当前账户已安装更高版本的 Paper Whip · 论文小皮鞭。")
+                  DowngradeErrorMessage="当前账户已安装更高版本的 Paper Whip 论文小皮鞭。")
     ET.SubElement(product, "MediaTemplate", EmbedCab="yes")
     icon = Path(__file__).resolve().parents[2] / "desktop/src-tauri/icons/icon.ico"
     ET.SubElement(product, "Icon", Id="Logo.ico", SourceFile=str(icon))

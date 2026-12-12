@@ -1,9 +1,9 @@
 <div align="center">
   <img src="desktop/public/paper-whip.svg" width="76" height="76" alt="">
-  <h1>Paper Whip · 论文小皮鞭</h1>
+  <h1>Paper Whip 论文小皮鞭</h1>
   <p><strong>给 Word 论文装一个桌面进度条。写了多少字、添了几张图、还差几个表，保存后就能看到。</strong></p>
   <p>Windows x64　·　Word .docx　·　本地日报与可选 AI 复盘　·　AGPL-3.0-only</p>
-  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.0">下载 Windows 预览版 v0.2.0</a></strong>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
+  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.1">下载 Windows 正式版 v0.2.1</a></strong>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
 </div>
 
 ![用虚构数据演示一次 Word 保存。新增 120 字、1 张图和 1 个表格后，今日进度从 0% 变为 80%。](docs/images/demo.gif)
@@ -16,16 +16,16 @@
 
 ## 第一次使用
 
-1. **选择 Windows 版本。** 下载 [MSI 安装包](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.0/Paper-Whip-0.2.0-windows-x64.msi)，按[安装说明](docs/msi.md)操作。也可下载 [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.0/Paper-Whip-0.2.0-windows-x64.zip)，[完整解压](docs/windows.md)后运行 `PaperWhip.exe`。预览版未签名，请先核对[发布页](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.0)上的 SHA-256。两种版本都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。
-2. **选一份稿件。** 将随包附带的 [Word 样稿](docs/example/paper-whip-demo.docx)另存为副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。等「进度与日报」出现最近快照时间后再开始修改。
-3. **在 Word 里改几行并保存。** 等约 4 秒，再点开悬浮栏。想看完整的进度圈，可在「写作台」导入大纲，填写主题、截止日期和各项目标。[照着样稿复现 80%](docs/sample.md)。
+1. **选择 Windows 版本。** 下载 [MSI 安装包](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.1/Paper-Whip-0.2.1-windows-x64.msi)，按[安装说明](docs/msi.md)操作。也可下载 [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.1/Paper-Whip-0.2.1-windows-x64.zip)，[完整解压](docs/windows.md)后运行 `PaperWhip.exe`。本版安装包未签名，请先核对[发布页](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.1)上的 SHA-256。两种版本都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。
+2. **选一份稿件。** 将随包附带的 [Word 样稿](docs/example/paper-whip-demo.docx)另存为副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。等设置页显示最近快照时间，再开始修改。
+3. **在 Word 里改几行并保存。** 等几秒，再点开悬浮栏。想看完整的进度圈，可在「写作台」导入大纲，填写主题、截止日期和各项目标。[照着样稿复现 80%](docs/sample.md)。
 4. **收工前点「总结今日」。** 在「进度与日报」查看本地 Markdown 日报、章节进度和最近 91 天的写作记录。
 
 ## 日报怎么用 AI 总结？
 
 **本地日报无需密钥。** 「总结今日」会对比保存过的稿件，列出各章节的字数和图表变化。未配置模型、调用失败或模型没有返回可用内容时，程序用本地规则生成点评和明天的第一步，日报末尾标注「本地规则复盘」。
 
-**AI 复盘需要自己的 API 密钥。** 在「设置 → 云端模型」填写 OpenAI 兼容服务的 API 地址、模型名称和密钥，点「测试当前配置」，成功后点「保存设置」。再点一次「总结今日」，模型可补充今日产出、导师点评和明天的具体行动。日报末尾显示「云端辅助复盘」就表示本次用到了模型。
+**AI 复盘需要自己的 API 密钥。** 点「设置 → 配置 AI」，填写 OpenAI 兼容服务的 API 地址、模型名称和密钥，点「测试当前配置」，成功后点「保存设置」。再点一次「总结今日」，模型可补充今日产出、导师点评和明天的具体行动。日报末尾显示「云端辅助复盘」就表示本次用到了模型。
 
 新配置默认让模型根据进度数字、以编号代替标题的章节变化和活动汇总来复盘。若想让它分析实际改写的句段，请先阅读[隐私说明](PRIVACY.md)，再到「设置 → 隐私设置」选择「允许发送论文摘录」。这也可能发送你删掉的段落。
 
