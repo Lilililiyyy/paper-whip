@@ -1,0 +1,46 @@
+# 绝对路径或相对于此 YAML 的路径。请选择一份 Word 稿件。
+paper_file: 'D:/论文/硕士论文/论文.docx'
+single_document_only: true
+data_dir: .paper-whip
+reports_dir: reports
+timezone: Asia/Shanghai
+
+target_words: 30000
+target_images: 0
+target_tables: 0
+deadline: null  # 例如 2027-03-31
+section_targets: {}  # 例如 {引言: 3000, 方法: 5000}
+excludes: [目录, 参考文献, References, Bibliography, 致谢, Acknowledgments, Acknowledgements]
+asset_extensions: [.png, .jpg, .jpeg, .svg, .pdf, .tif, .tiff, .eps, .xlsx, .csv, .opju]
+debounce_seconds: 4
+
+aw_url: http://127.0.0.1:5600
+aw_hostname: null  # 服务器有多个设备时可指定当前设备名称
+poll_seconds: 30
+web_port: 8765
+# 以下词组用不区分大小写的正则匹配。省略时使用内置规则。
+# writing_apps: ['\bwinword(?:\.exe)?\b', '\bwps(?:\.exe)?\b']
+# research_patterns: ['知网|谷歌学术|zotero|matlab']
+# slack_patterns: ['微博|抖音|哔哩哔哩|bilibili\.com']
+# message_apps: ['\b(?:wechat|weixin|qq)(?:\.exe)?\b', '微信']
+activity_rules: []  # Prefer adding app, domain and title rules from Settings.
+message_grace_minutes: 5
+
+backfill_days: 7
+light_minutes: 5
+strong_minutes: 15
+word_reminder_minutes: 45
+cooldown_minutes: 15
+toast_enabled: true
+persona: 严厉导师
+
+# metadata_only 仅向模型提供稿件统计，Webhook 仅发进度计数。
+# 设为 diff 即同意向已配置的模型发送章节名、正文增删行等，向已配置的 Webhook 发送日报摘录。
+privacy_mode: metadata_only
+# 窗口标题另行授权，两种模式下均可发送给模型。
+share_activity_titles: false
+redact_keywords: []
+redact_patterns: []
+max_diff_chars: 6000
+llm_timeout: 25
+webhook_kind: null  # feishu / wecom / dingtalk / serverchan

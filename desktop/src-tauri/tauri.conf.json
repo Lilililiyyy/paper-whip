@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Paper Whip",
+  "version": "0.2.0",
+  "identifier": "com.paperwhip.desktop",
+  "build": { "frontendDist": "embedded" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": []
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

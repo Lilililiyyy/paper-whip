@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState } from "react";
+import { ActivityRulesPanel } from "./activity-rules";
+import { Cloud, FolderOpen, Play, Radio, Save, Shield, SlidersHorizontal } from "./icons";
+import { errorMessage, native, request } from "./api";
+import type { ActivityRule, Settings, SettingsPatch } from "./api";
+import { Feedback, Spinner } from "./shared";
+
+type Numbers = "light_minutes" | "strong_minutes" | "word_reminder_minutes" | "cooldown_minutes" | "message_grace_minutes" | "debounce_seconds" | "poll_seconds" | "max_diff_chars" | "backfill_days" | "llm_timeout";
+type Lists = "redact_keywords" | "redact_patterns" | "excludes" | "research_patterns" | "slack_patterns" | "writing_apps" | "message_apps";
+const advancedRuleKeys = ["research_patterns", "slack_patterns", "writing_apps", "message_apps"] as const;
+const autostartPath = "/api/settings/autostart";
+
+type AutostartStatus = { supported: boolean; enabled: boolean };
+
+function AutostartSetting({ active }: { active: boolean }) {
+  const [status, setStatus] = useState<AutostartStatus | null>(null);
+  const [pending, setPending] = useState<"read" | "save" | "">("");
+  const [retry, setRetry] = useState(0);
+  const [notice, setNotice] = useState({ message: "", error: false });
+  const saving = useRef(false);
+
+  useEffect(() => {
+    if (!active || saving.current) return;
+    const abort = new AbortController();
+    setPending("read");
+    setNotice({ message: "", error: false });
+    request<AutostartStatus>(autostartPath, "GET", undefined, abort.signal).then((result) => {
+      if (!abort.signal.aborted) setStatus(result);
+    }).catch((error: unknown) => {
+      if (abort.signal.aborted) return;
+      setStatus(null);
+      setNotice({ message: errorMessage(error), error: true });
+    }).finally(() => {
+      if (!abort.signal.aborted) setPending("");
+    });
+    return () => abort.abort();
+  }, [active, retry]);
+
+  async function change(enabled: boolean) {
+    if (saving.current) return;
+    saving.current = true;
+    setPending("save");
+    setNotice({ message: "", error: false });
+    try {
+      const result = await request<AutostartStatus>(autostartPath, "POST", { enabled });
+      setStatus(result);
+      setNotice({ message: result.enabled ? "已开启开机自启动。" : "已关闭开机自启动。", error: false });
+    } catch (error) {
+      setNotice({ message: errorMessage(error), error: true });
+    } finally {
+      saving.current = false;
+      setPending("");
+    }
+  }
+
+  return <section className="panel settings-paper" aria-labelledby="startup-heading" aria-busy={Boolean(pending)}>
+    <div className="panel-head"><div><h2 id="startup-heading"><Play size={19} />启动</h2><p>登录 Windows 后自动打开 Paper Whip 和 ActivityWatch。勾选后立即保存。</p></div></div>
+    <label className="check"><input type="checkbox" checked={status?.enabled ?? false}
+      disabled={!status?.supported || Boolean(pending)}
+      onChange={(event) => void change(event.target.checked)} />开机自启动</label>
+    {pending && <p className="rule-loading muted" role="status"><Spinner />{pending === "read" ? "正在读取启动设置" : "正在保存启动设置"}</p>}
+    {status && !status.supported && <p className="muted">此设置适用于 Windows 桌面。</p>}
+    <Feedback text={notice.message} error={notice.error} />
+    {!status && !pending && notice.error && <button className="secondary align-start" type="button"
+      onClick={() => setRetry((value) => value + 1)}>重新读取</button>}
+  </section>;
+}
+
+export function SettingsEditor({ onSave, active, date, activityRevision }: {
+  onSave: () => void;
+  active: boolean;
+  date?: string;
+  activityRevision?: number;
+}) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [edits, setEdits] = useState<SettingsPatch>({});
+  const [confirmDiff, setConfirmDiff] = useState(false);
+  const [lineEdits, setLineEdits] = useState<Partial<Record<Lists, string>>>({});
+  const [pending, setPending] = useState("");
+  const [ruleBusy, setRuleBusy] = useState(false);
+  const [notice, setNotice] = useState({ message: "", error: false });
+
+  useEffect(() => {
+    const abort = new AbortController();
+    request<Settings>("/api/settings", "GET", undefined, abort.signal).then(setSettings).catch((error: unknown) => {
+      if (!abort.signal.aborted) setNotice({ message: errorMessage(error), error: true });
+    });
+    return () => abort.abort();
+  }, []);
+
+  if (!settings) return notice.error ? <Feedback text={notice.message} error /> : <div className="panel"><Spinner /> 正在读取设置</div>;
+
+  function update<K extends keyof SettingsPatch>(key: K, value: SettingsPatch[K]) {
+    setEdits((prior) => ({ ...prior, [key]: value }));
+  }
+
+  const fields = { ...settings, ...edits };
+  const patch = { ...edits, ...Object.fromEntries(Object.entries(lineEdits).map(([key, value]) => [key, value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)])) };
+  const dirty = Object.values(patch).some((value) => value !== undefined);
+  const enablingDiff = fields.privacy_mode === "diff" && settings.privacy_mode !== "diff";
+  const needsConfirmation = enablingDiff && !confirmDiff;
+
+  async function run(action: string, task: () => Promise<void>) {
+    setPending(action);
+    setNotice({ message: "", error: false });
+    try { await task(); }
+    catch (error) { setNotice({ message: errorMessage(error), error: true }); }
+    finally { setPending(""); }
+  }
+
+  function updateSavedRules(rules: ActivityRule[]) {
+    setSettings((prior) => prior ? { ...prior, activity_rules: rules } : prior);
+    onSave();
+  }
+
+  function numeric(key: Numbers, label: string, min = 0, step = 1) {
+    return <label key={key}>{label}<input type="number" min={min} step={step} value={fields[key] ?? ""} onChange={(event) => update(key, Number(event.target.value))} /></label>;
+  }
+
+  function list(key: Lists, label: string, rows = 3) {
+    return <label key={key}>{label}<textarea aria-label={label} rows={rows} value={lineEdits[key] ?? (fields[key] ?? []).join("\n")} onChange={(event) => setLineEdits((prior) => ({ ...prior, [key]: event.target.value }))} /></label>;
+  }
+
+  return <div className="settings-layout">
+    <div className="form-actions panel">
+      <div><h2>工作区设置</h2><p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : "选择一份稿件，并管理提醒与云端服务。"}</p></div>
+      <button className="primary" type="button" disabled={!dirty || needsConfirmation || Boolean(pending) || ruleBusy} onClick={() => void run("save", async () => {
+        await request("/api/settings", "PUT", enablingDiff ? { ...patch, confirm_diff: confirmDiff } : patch);
+        setConfirmDiff(false);
+        setSettings(await request<Settings>("/api/settings"));
+        setEdits({});
+        setLineEdits({});
+        setNotice({ message: "设置已保存。", error: false });
+        onSave();
+      })}>{pending === "save" ? <Spinner /> : <Save size={17} />}保存设置</button>
+    </div>
+    <Feedback text={notice.message} error={notice.error} />
+    <fieldset className="settings-grid" disabled={Boolean(pending)}>
+      <section className="panel settings-paper">
+        <div className="panel-head"><div><h2><FolderOpen size={19} />跟踪稿件</h2><p>本机快照包含 Word 原稿。首次选定后，请等「进度与日报」显示最近快照时间再开始修改。</p></div></div>
+        <div className="document-path"><label htmlFor="word-file">Word 文件路径</label><div className="path-field"><input id="word-file" value={fields.paper_file ?? ""} placeholder="D:/论文/稿件.docx" onChange={(event) => update("paper_file", event.target.value || null)} />
+          {native && <button className="secondary" type="button" onClick={() => void run("pick", async () => {
+            const selected = await native?.invoke<string | null>("pick_docx");
+            if (selected) update("paper_file", selected);
+          })}><FolderOpen size={16} />选择文件</button>}</div></div>
+        {list("excludes", "忽略的章节标题（每行一项）", 2)}
+      </section>
+
+      <AutostartSetting active={active} />
+
+      <ActivityRulesPanel active={active} date={date} activityRevision={activityRevision}
+        onRulesChange={updateSavedRules} onBusy={setRuleBusy}>
+        <div className="fields duo">{list("research_patterns", "科研正则")}{list("slack_patterns", "分心正则")}{list("writing_apps", "写作软件正则")}{list("message_apps", "消息软件正则")}</div>
+        <button type="button" className="secondary align-start"
+          disabled={!advancedRuleKeys.some((key) => lineEdits[key] !== undefined)}
+          onClick={() => void run("advanced", async () => {
+            const changes = Object.fromEntries(advancedRuleKeys.filter((key) => patch[key] !== undefined).map((key) => [key, patch[key]]));
+            setSettings(await request<Settings>("/api/settings", "PUT", changes));
+            setLineEdits((prior) => {
+              const next = { ...prior };
+              for (const key of advancedRuleKeys) delete next[key];
+              return next;
+            });
+            setNotice({ message: "高级匹配设置已保存。", error: false });
+            onSave();
+          })}>保存高级匹配设置</button>
+      </ActivityRulesPanel>
+
+      <section className="panel form-stack">
+        <div className="panel-head"><div><h2><Cloud size={19} />云端模型</h2><p>用于计划生成、复盘和升级提醒。</p></div></div>
+        <label>API 地址<input type="url" value={fields.llm_base_url} onChange={(event) => update("llm_base_url", event.target.value)} placeholder="https://api.openai.com/v1" /></label>
+        <label>模型名称<input value={fields.llm_model} onChange={(event) => update("llm_model", event.target.value)} /></label>
+        <label>API 密钥<input type="password" autoComplete="off" value={edits.llm_api_key ?? ""} onChange={(event) => update("llm_api_key", event.target.value || undefined)} placeholder={settings.llm_key_configured ? "已配置，填写可更换" : "输入 API 密钥"} /></label>
+        <div className="fields duo">
+          <label>提醒语气<select value={fields.persona} onChange={(event) => update("persona", event.target.value)}><option>严厉导师</option><option>毒舌督工</option><option>温和鼓励</option></select></label>
+          {numeric("llm_timeout", "请求超时（秒）", 1)}
+        </div>
+        <button className="secondary align-start" type="button" onClick={() => void run("llm", async () => {
+          await request("/api/settings/test-llm", "POST", patch);
+          setNotice({ message: "模型连接成功。", error: false });
+        })}>{pending === "llm" ? <Spinner /> : <Radio size={16} />}测试当前配置</button>
+      </section>
+
+      <section className="panel form-stack">
+        <div className="panel-head"><div><h2><Shield size={19} />隐私设置</h2><p>适用于所有稿件。使用 AI 规划时，模型会收到表单中的主题和要求。</p></div></div>
+        <label>稿件分享范围<select value={fields.privacy_mode} onChange={(event) => {
+          setConfirmDiff(false);
+          update("privacy_mode", event.target.value as Settings["privacy_mode"]);
+        }}><option value="metadata_only">仅稿件统计（默认）</option><option value="diff">允许发送论文摘录</option></select></label>
+        {fields.privacy_mode === "diff" ? <>
+          <p className="hint">AI 复盘可能发送章节名及新增和删除的正文。AI 规划可发送章节名、任务或要点。已配置的 Webhook 将收到可能含文件名的日报摘录。只有匹配下方规则的文字会被替换。</p>
+          {enablingDiff && <label className="check"><input type="checkbox" checked={confirmDiff}
+            onChange={(event) => setConfirmDiff(event.target.checked)} />同意向已配置的服务发送上述内容</label>}
+          {numeric("max_diff_chars", "AI 复盘正文摘录字符上限")}
+        </> : <p className="hint">AI 复盘只获取稿件统计和活动汇总，章节名用编号代替。已配置的 Webhook 仅收到进度计数。</p>}
+        <label className="check"><input type="checkbox" checked={fields.share_activity_titles} onChange={(event) => update("share_activity_titles", event.target.checked)} />额外允许模型接收窗口标题，用于复盘和升级提醒</label>
+        {list("redact_keywords", "脱敏关键词（每行一项）", 2)}
+        {list("redact_patterns", "脱敏正则（每行一项）", 2)}
+      </section>
+
+      <section className="panel form-stack">
+        <div className="panel-head"><div><h2><SlidersHorizontal size={19} />提醒与复盘</h2><p>监督开启时按以下规则提醒。日报在本地零点归档。</p></div></div>
+        <label className="check"><input type="checkbox" checked={fields.toast_enabled} onChange={(event) => update("toast_enabled", event.target.checked)} />显示 Windows 通知</label>
+        <div className="fields duo">{numeric("light_minutes", "轻提醒（分）", 0.1, 0.1)}{numeric("strong_minutes", "升级提醒（分）", 0.1, 0.1)}</div>
+        <div className="fields duo">{numeric("word_reminder_minutes", "未保存提醒（分）", 0.1, 0.1)}{numeric("cooldown_minutes", "提醒冷却（分）", 0, 0.1)}</div>
+        <div className="fields duo">{numeric("message_grace_minutes", "消息软件宽限（分）", 0, 0.1)}{numeric("backfill_days", "补报天数", 1)}</div>
+        <label>时区<input value={fields.timezone} onChange={(event) => update("timezone", event.target.value)} /></label>
+      </section>
+
+      <section className="panel form-stack">
+        <div className="panel-head"><div><h2><Radio size={19} />采集与推送</h2><p>管理 ActivityWatch 连接和日报通知。</p></div></div>
+        <label>ActivityWatch 本机地址<input type="url" value={fields.aw_url} onChange={(event) => update("aw_url", event.target.value)} /></label>
+        <label>ActivityWatch 设备名<span className="optional">选填</span><input value={fields.aw_hostname ?? ""} onChange={(event) => update("aw_hostname", event.target.value || null)} /></label>
+        <div className="fields duo">{numeric("debounce_seconds", "保存防抖（秒）", 0.1, 0.1)}{numeric("poll_seconds", "活动轮询（秒）", 0.1, 0.1)}</div>
+        <label>推送方式<select value={fields.webhook_kind ?? ""} onChange={(event) => update("webhook_kind", event.target.value || null)}><option value="">关闭</option><option value="feishu">飞书</option><option value="wecom">企业微信</option><option value="dingtalk">钉钉</option><option value="serverchan">Server 酱</option></select></label>
+        {fields.webhook_kind && <><label>Webhook 地址<input type="password" autoComplete="off" value={edits.webhook_url ?? ""} onChange={(event) => update("webhook_url", event.target.value || undefined)} placeholder={settings.webhook_configured ? "已配置，填写可更换" : "输入 Webhook 地址"} /></label>
+          <button className="secondary align-start" type="button" onClick={() => void run("webhook", async () => {
+            await request("/api/settings/test-webhook", "POST", patch);
+            setNotice({ message: "测试通知已发送。", error: false });
+          })}>{pending === "webhook" ? <Spinner /> : <Radio size={16} />}发送测试通知</button></>}
+      </section>
+
+    </fieldset>
+  </div>;
+}

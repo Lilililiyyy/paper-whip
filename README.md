@@ -1,0 +1,44 @@
+<div align="center">
+  <img src="desktop/public/paper-whip.svg" width="76" height="76" alt="">
+  <h1>Paper Whip · 论文小皮鞭</h1>
+  <p><strong>给 Word 论文装一个桌面进度条。写了多少字、添了几张图、还差几个表，保存后就能看到。</strong></p>
+  <p>Windows x64　·　Word .docx　·　无需 AI 密钥　·　AGPL-3.0-only</p>
+  <p><a href="docs/msi.md">安装 Windows 版</a>　 /　 <a href="docs/windows.md">使用 ZIP 版</a>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
+</div>
+
+![用虚构数据演示一次 Word 保存。新增 120 字、1 张图和 1 个表格后，今日进度从 0% 变为 80%。](docs/images/demo.gif)
+
+## 今天只写了 120 字，进度怎么有 80%？
+
+假设今天的目标是 300 字、1 张图、1 个表格。补上 120 字的分析，插入一张图和一个表，按下 `Ctrl + S`。文字目标完成 40%，图和表各完成 100%，三项平均正好是 **80%**。
+
+悬浮栏里的绿圈表示今日进度，蓝圈表示总体进度。设了目标的项目才参与计算，每项最多计 100%。它衡量的是数量目标，删掉冗余内容同样可能让论文更好。
+
+## 第一次使用
+
+1. **选择 Windows 版本。** 有安装包时双击 `.msi`，或将 Windows x64 压缩包完整解压后运行 `PaperWhip.exe`。两者都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。源码压缩包请按[开发指南](docs/guide.md)构建。
+2. **选一份稿件。** 下载[虚构的 Word 样稿](docs/example/paper-whip-demo.docx)，另存副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。
+3. **在 Word 里改几行并保存。** 等约 4 秒，再点开悬浮栏。想看完整的进度圈，可在「写作台」导入大纲，填写主题、截止日期和各项目标。[照着样稿复现 80%](docs/sample.md)。
+4. **收工前点「总结今日」。** 在「进度与日报」查看本地 Markdown 日报、章节进度和最近 91 天的写作记录。
+
+> [!IMPORTANT]
+> 稿件的历史快照包含原始 Word 文件。关闭活动监督后，保存稿件仍会生成快照。新配置默认仅分享稿件统计，已明确设置 `diff` 的旧配置沿用原值。启用模型、窗口标题分享或消息推送前，请先看[哪些资料可能发给第三方](PRIVACY.md)。
+
+## 从目录到交稿
+
+**写作台**从 Word 标题提取大纲。为一级章分配阶段日期和文字、图片、表格目标，把小节作为可勾选的任务。每天的目标按剩余工作量和日数调整。
+
+![写作台中的章节、任务及阶段目标，使用虚构论文演示](docs/images/plan.png)
+
+**进度与日报**按保存记录计算净变化。默认统计汉字和英文单词，排除目录、参考文献和致谢等区段。点击日历中的一天，可查看当日的文字和图表增减。
+
+![虚构的公园可达性论文，展示写作热力图和监督时段的活动统计](docs/images/workspace.png)
+
+**可选的活动监督**需要单独配置 [ActivityWatch](https://activitywatch.net/downloads/) 才能汇总应用时长。监督默认关闭。它和 AI 规划、云端复盘、日报推送都可以跳过。
+
+## 更多用法
+
+- [详细指南](docs/guide.md)涵盖源码运行、统计口径、历史版本恢复、命令行和开机自启。
+- [常见问题](docs/faq.md)说明进度不刷新、字数差异、活动采集和数据备份。
+- [提交反馈与参与开发](CONTRIBUTING.md)前请移除真实论文、路径、配置和密钥。
+- [版本记录](CHANGELOG.md) · [项目许可](LICENSE) · [第三方来源与许可](THIRD_PARTY.md)

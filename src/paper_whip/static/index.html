@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>论文小皮鞭 · 论文写作看板</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script defer src="/static/chart.umd.min.js"></script>
+  <script defer src="/static/dashboard.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到看板内容</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/"><i class="paper-mark" aria-hidden="true"></i>论文小皮鞭</a>
+      <nav aria-label="看板导航">
+        <a href="#trend">写作轨迹</a>
+        <a href="#sections">章节</a>
+        <a href="#reports">日报</a>
+      </nav>
+      <a id="aw-link" class="timeline-link" target="_blank" rel="noopener noreferrer" hidden>
+        活动时间线 <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+  <main id="main" class="main-shell">
+    <div class="headline">
+      <div>
+        <time id="today">正在读取日期</time>
+        <h1>论文写作看板</h1>
+      </div>
+      <div class="headline-actions">
+        <p class="status" id="runtime-status" role="status">正在载入数据</p>
+        <button class="quiet-button" id="refresh" type="button">刷新</button>
+      </div>
+    </div>
+    <p id="page-error" class="error" role="alert" hidden>读取失败，请确认 paper-whip 正在运行后刷新。</p>
+
+    <section class="ledger" aria-labelledby="overview-title">
+      <div class="ledger-today">
+        <h2 id="overview-title">今日净增</h2>
+        <p class="daily-value"><strong id="daily-delta">—</strong><span>等效字</span></p>
+        <p id="daily-note" class="ledger-note">读取最近的稿件快照。</p>
+        <div class="manuscript-rules" aria-hidden="true"></div>
+      </div>
+      <div class="ledger-progress">
+        <div class="progress-head">
+          <h2>稿件进度</h2>
+          <p id="completion-percent" class="progress-percent">—</p>
+        </div>
+        <p id="total-words" class="total-words">—</p>
+        <progress id="completion" max="1" value="0" aria-label="目标完成度" hidden></progress>
+        <dl class="target-details">
+          <div><dt>今日目标</dt><dd id="daily-goal">—</dd></div>
+          <div><dt>距截止日</dt><dd id="deadline-days">—</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <dl class="facts" aria-label="稿件构成">
+      <div><dt>中文字符</dt><dd id="chinese">—</dd></div>
+      <div><dt>英文词</dt><dd id="english">—</dd></div>
+      <div><dt>文档图片</dt><dd id="images">—</dd></div>
+      <div><dt>表格</dt><dd id="tables">—</dd></div>
+      <div><dt>公式</dt><dd id="equations">—</dd></div>
+      <div><dt>今日新图表文件</dt><dd id="assets">—</dd></div>
+    </dl>
+
+    <div class="columns">
+      <section id="trend" class="panel" aria-labelledby="trend-title">
+        <header class="panel-head">
+          <div>
+            <h2 id="trend-title">写作轨迹</h2>
+            <p>最近 14 天</p>
+          </div>
+          <label class="sr-only" for="chart-mode">趋势指标</label>
+          <select id="chart-mode">
+            <option value="delta">每日净增</option>
+            <option value="current">累计字数</option>
+            <option value="days_to_deadline">截止日倒计时</option>
+          </select>
+        </header>
+        <div id="chart-area" class="chart-area" hidden>
+          <canvas id="word-chart" role="img" aria-label="最近十四天趋势图"></canvas>
+        </div>
+        <p id="trend-empty" class="empty-message">保存一次论文后，这里会显示你的写作轨迹。</p>
+        <details id="trend-details" hidden>
+          <summary>查看每日数据</summary>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="每日数据表">
+            <table class="numeric-table">
+              <thead><tr><th scope="col">日期</th><th scope="col">净增</th><th scope="col">累计</th><th scope="col">目标</th><th scope="col">剩余天数</th></tr></thead>
+              <tbody id="trend-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section id="sections" class="panel" aria-labelledby="sections-title">
+        <header class="panel-head">
+          <div>
+            <h2 id="sections-title">章节字数</h2>
+            <p id="section-caption">按文档排列 · 进度条表示全文字数占比</p>
+          </div>
+        </header>
+        <div id="section-list">
+          <p class="empty-message">保存带有标题的 Word 稿件后，可以在此查看章节字数。</p>
+        </div>
+      </section>
+    </div>
+
+    <section id="reports" class="panel reports" aria-labelledby="reports-title">
+      <header class="panel-head">
+        <div>
+          <h2 id="reports-title">日报归档</h2>
+          <p>回看当日进度、时间分布和下一步。</p>
+        </div>
+        <label class="sr-only" for="report-date">选择日报日期</label>
+        <select id="report-date" disabled><option value="">暂无日报</option></select>
+      </header>
+      <article id="report-content" class="report-body">
+        <p class="empty-message">日报生成后会出现在这里。也可以从托盘菜单立即生成。</p>
+      </article>
+    </section>
+    <p class="snapshot"><span>最近稿件快照</span> <time id="last-snapshot">暂无</time></p>
+  </main>
+</body>
+</html>

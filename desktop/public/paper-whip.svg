@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Paper Whip · 论文小皮鞭</title>
+  <rect width="64" height="64" rx="15" fill="#124c3d"/>
+  <path d="M14 15a5 5 0 0 1 5-5h16l13 13v26a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5Z" fill="#f9faeb"/>
+  <path d="M35 10v10a3 3 0 0 0 3 3h10Z" fill="#8abb9a"/>
+  <path d="M21.5 23H29m-7.5 7H35" fill="none" stroke="#124c3d" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="m26 40 8 8 19-19" fill="none" stroke="#124c3d" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m26 40 8 8 19-19" fill="none" stroke="#d6f770" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
