@@ -19,7 +19,7 @@ For a 300-word, one-figure, one-table day, adding 120 words, a figure and a tabl
 
 ## Daily reports and AI review
 
-Click **总结今日** to compare saved drafts and see changes in each chapter. Local reports work without a key. If no model is configured or the request fails, the report uses local rules for feedback and tomorrow’s first step. The footer reads **本地规则复盘**.
+Click **总结今日** to compare saved drafts and see changes in each chapter. Local reports work without a key. If the model is missing, the request fails or the reply contains no usable feedback, the report uses local rules for feedback and tomorrow’s first step. The footer reads **本地规则复盘**.
 
 For an AI summary, open **设置 → 云端模型** and enter the API URL, model name and your own API key for an OpenAI-compatible service. Click **测试当前配置** to test the connection, then **保存设置** to save. Click **总结今日** again. The footer **云端辅助复盘** indicates that the model contributed to the report.
 

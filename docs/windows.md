@@ -16,7 +16,13 @@ Git 用于保存本地快照，无需 GitHub 账号。Pandoc 负责提取文本�
 - Pandoc 下载页 https://pandoc.org/installing.html
 - WebView2 Evergreen Runtime 下载页 https://developer.microsoft.com/microsoft-edge/webview2/
 
-只统计稿件进度时无需 ActivityWatch 或模型密钥。如要查看窗口活动与空闲时长，可安装并运行 https://activitywatch.net/downloads/ 。启动器会尝试启动已安装的 ActivityWatch。它独立运行，退出 Paper Whip 或关闭监督不会停止其采集。启用云端功能前请阅读 PRIVACY.md。
+## 生成日报和 AI 复盘
+
+点击「总结今日」即可查看章节、文字和图表变化。本地日报无需密钥。要让 AI 总结今日产出并给出明日建议，请先阅读 PRIVACY.md，在「设置 → 云端模型」填入 OpenAI 兼容服务的 API 地址、模型名称和自己的 API 密钥。点「测试当前配置」，成功后点「保存设置」，再点「总结今日」。
+
+日报末尾显示「云端辅助复盘」表示采用了模型的内容。未配置、请求失败或模型没有返回可用建议时，日报使用「本地规则复盘」。即使最后使用本地建议，已发出的模型请求仍可能产生费用。新配置默认让模型按统计数据复盘。如需分享正文增删片段，请先核对「设置 → 隐私设置」。
+
+如要查看窗口活动与空闲时长，可安装并运行 https://activitywatch.net/downloads/ 。启动器会尝试启动已安装的 ActivityWatch。它独立运行，退出 Paper Whip 或关闭监督不会停止其采集。
 
 ## 数据、更新和排查
 

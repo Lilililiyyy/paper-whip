@@ -140,6 +140,26 @@ def test_windows_report_workflow_and_cloud_privacy(tmp_path):
             thread.join(timeout=3)
 
 
+@pytest.mark.parametrize(("review", "used_text"), [
+    ({"error": "unexpected response"}, None),
+    ({"mentor": " ", "tomorrow": "", "findings": [None, "  "], "research_ids": [True, 999]}, None),
+    ({"mentor": "检查图注是否完整。"}, "检查图注是否完整。"),
+    ({"tomorrow": "先补上表格单位。"}, "先补上表格单位。"),
+    ({"findings": ["今天修改了方法部分。"]}, "今天修改了方法部分。"),
+    ({"research_ids": [1]}, "AI 建议复核"),
+])
+def test_report_footer_reflects_model_content_used(tmp_path, monkeypatch, review, used_text):
+    config = settings(tmp_path, llm_api_key="sample-key", llm_model="sample", share_activity_titles=True)
+    model = LanguageModel(config)
+    monkeypatch.setattr(model, "review", lambda payload: review)
+    reports = Reports(config, Tracker(config), ActivitySample(), model)
+    now = datetime(2026, 8, 10, 20, tzinfo=config.tz)
+    text = reports.generate(now.date(), now=now).read_text(encoding="utf-8")
+    if used_text is not None:
+        assert used_text in text
+    assert text.rstrip().endswith("· 云端辅助复盘" if used_text else "· 本地规则复盘")
+
+
 def test_default_privacy_excludes_text_from_model_and_cached_report_push(tmp_path, monkeypatch):
     config = settings(tmp_path, llm_api_key="sample-key", llm_model="sample")
     tracker = Tracker(config)

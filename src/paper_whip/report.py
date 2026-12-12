@@ -230,9 +230,13 @@ class Reports:
             if assets := stats.get(key):
                 listed = "、".join(_inline(name) for name in assets[:12])
                 lines.append(f"- {label}目录资料 {len(assets)} 项，{listed}")
+        used_ai = False
         findings = ai.get("findings")
         if isinstance(findings, list):
-            lines.extend(f"- {_inline(self.model.redact(item))[:400]}" for item in findings[:3] if isinstance(item, str) and item.strip())
+            for item in findings[:3]:
+                if isinstance(item, str) and item.strip():
+                    lines.append(f"- {_inline(self.model.redact(item))[:400]}")
+                    used_ai = True
 
         lines.extend(["", "## 监督活动" if supervised is not None else "## 时间账本", ""])
         observed = sum(counts.values())
@@ -256,15 +260,23 @@ class Reports:
                 lines.append(f"- 本地规则标记的最长分心时段 {first:%H:%M}–{last:%H:%M}")
             if suggestions:
                 lines.append("- AI 建议复核这些可能与科研相关的活动 " + "、".join(suggestions))
+                used_ai = True
 
         mentor = ai.get("mentor")
-        if not isinstance(mentor, str) or not mentor.strip():
+        if isinstance(mentor, str) and mentor.strip():
+            used_ai = True
+        else:
             added = any(artifacts["metrics"][field]["delta"] > 0 for field in ("words", "images", "tables"))
             mentor = "今天已有可比较的写作进度。明天接着处理同一处具体改动。" if added else "先定下一个能保存的小改动，再开始今天的第一个写作时段。"
         tomorrow = ai.get("tomorrow")
-        if not isinstance(tomorrow, str) or not tomorrow.strip():
+        if isinstance(tomorrow, str) and tomorrow.strip():
+            used_ai = True
+        else:
             tomorrow = f"打开 Word，在「{sections[0][0]}」下面为下一段写一句主旨句并保存。" if sections else "打开 Word，选一个待完成的小节，写下一句能说明本节目标的话并保存。"
-        lines.extend(["", "## 导师点评", "", _inline(self.model.redact(mentor))[:400], "", "## 明天打开 Word 的第一步", "", _inline(self.model.redact(tomorrow))[:400], "", f"生成时间 {now:%Y-%m-%d %H:%M} · {'云端辅助复盘' if ai else '本地规则复盘'}", ""])
+        review_mode = "云端辅助复盘" if used_ai else "本地规则复盘"
+        lines.extend(["", "## 导师点评", "", _inline(self.model.redact(mentor))[:400], "",
+                      "## 明天打开 Word 的第一步", "", _inline(self.model.redact(tomorrow))[:400], "",
+                      f"生成时间 {now:%Y-%m-%d %H:%M} · {review_mode}", ""])
         return "\n".join(lines)
 
     def generate(self, day: date, *, force: bool = False, use_ai: bool = True, push: bool = False,
