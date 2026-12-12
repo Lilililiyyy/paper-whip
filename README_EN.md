@@ -17,10 +17,16 @@ Paper Whip compares saved versions of one Word manuscript at a time. A floating 
 
 For a 300-word, one-figure, one-table day, adding 120 words, a figure and a table gives (40% + 100% + 100%) / 3 = **80%**. Each active metric is capped at 100%. The word count combines Chinese characters and English words and can differ from Word's count.
 
+## Daily reports and AI review
+
+Click **总结今日** to compare saved drafts and see changes in each chapter. Local reports work without a key. If no model is configured or the request fails, the report uses local rules for feedback and tomorrow’s first step. The footer reads **本地规则复盘**.
+
+For an AI summary, open **设置 → 云端模型** and enter the API URL, model name and your own API key for an OpenAI-compatible service. Click **测试当前配置** to test the connection, then **保存设置** to save. Click **总结今日** again. The footer **云端辅助复盘** indicates that the model contributed to the report.
+
 ## Data on your computer
 
 The packaged app keeps original Word snapshots, settings and reports in `%LOCALAPPDATA%\PaperWhip`. Turning off activity supervision does not stop snapshots. ActivityWatch is a separate optional application with its own storage and lifetime.
 
-No AI key is required. With a model configured, new profiles default to manuscript statistics. AI planning sends the text you enter. Existing profiles that explicitly selected `diff` may send manuscript excerpts. Window-title sharing and webhook delivery have separate settings. Read the [privacy guide](PRIVACY.md) before enabling integrations.
+For AI review, new profiles share progress figures, numbered chapter changes and activity summaries by default. Selecting **允许发送论文摘录** allows chapter titles and excerpts of added or deleted text to be sent. Existing profiles keep an explicit `diff` setting. AI planning sends the text you enter. Window-title sharing and webhook delivery have separate settings. Read the [privacy guide](PRIVACY.md) before enabling integrations.
 
 [Windows guide](docs/windows.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY.md) · [License](LICENSE)
