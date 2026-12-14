@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { ArrowUpRight, Camera, ChartNoAxesCombined, ClipboardList, FileText, FolderOpen, Settings2 } from "./icons";
-import { activityLegend, activityDuration as duration, control, dailyGoalSuffix, delta, errorMessage, native, number, percent, productionKinds, request, useDashboard } from "./api";
+import { ArrowUpRight, BookOpen, CalendarDays, Camera, ChartNoAxesCombined, ClipboardList, FileText, FolderOpen, Settings2 } from "./icons";
+import { activityLegend, activityDuration as duration, control, delta, errorMessage, native, number, percent, productionKinds, request, useDashboard } from "./api";
 import type { ActivityDay, ActivityHistory, Dashboard, ProductionDay } from "./api";
+import { ChapterCounts, GoalSummary } from "./metrics";
 import { PlanEditor } from "./plan";
 import { SettingsEditor } from "./settings";
 import { Brand, Feedback, Manuscript, Spinner, Status } from "./shared";
@@ -46,11 +47,11 @@ export function Workspace() {
         <Status dashboard={dashboard} foreground={foreground} offline={offline} />
       </div>
     </header>
-    <main className={tab === "plan" ? "workbench-main main-writing" : "workbench-main"}>
+    <main className="workbench-main">
       {offline && <div className="workspace-offline"><Feedback text="本机服务暂时不可用，正在重连。" error /></div>}
       <div hidden={tab !== "plan"}>{dashboard ? <PlanEditor dashboard={dashboard} onSave={() => void refresh()} onConfigure={() => navigate("settings")} /> : <div className="loading-document"><Spinner /> 正在读取稿件和计划</div>}</div>
-      <div hidden={tab !== "progress"}><h1 className="workbench-title">进度与日报</h1><ProgressView active={tab === "progress"} dashboard={dashboard} refresh={() => void refresh()} /></div>
-      <div hidden={tab !== "settings"}><h1 className="workbench-title">设置</h1><SettingsEditor active={tab === "settings"} date={dashboard?.date}
+      <div hidden={tab !== "progress"}><ProgressView active={tab === "progress"} dashboard={dashboard} refresh={() => void refresh()} /></div>
+      <div hidden={tab !== "settings"}><SettingsEditor active={tab === "settings"} date={dashboard?.date}
         activityRevision={dashboard?.activity_revision} onSave={() => void refresh()}
         trackedFile={dashboard?.paper_file} lastSnapshot={dashboard?.last_snapshot} onShowProgress={() => navigate("progress")} /></div>
     </main>
@@ -124,20 +125,28 @@ function WritingHeatmap({ days, selected, onSelect }: { days: ProductionDay[]; s
   </>;
 }
 
-function activityTotal(day: ActivityDay) {
-  return Object.values(day.seconds).reduce((sum, seconds) => sum + seconds, 0);
+const hideAfkKey = "paper-whip.activity.hideAfk";
+
+function readHideAfk() {
+  try { return localStorage.getItem(hideAfkKey) === "true"; }
+  catch { return false; }
 }
 
-function supervisionLabel(day: ActivityDay) {
-  return day.supervised_seconds > 0 ? `监督 ${duration(day.supervised_seconds)}` : "无监督记录";
-}
-
-function ActivityChart({ history, selected, onSelect }: { history: ActivityHistory; selected: string; onSelect: (date: string) => void }) {
+function ActivityChart({ history, selected, onSelect, hideAfk }: {
+  history: ActivityHistory; selected: string; onSelect: (date: string) => void; hideAfk: boolean;
+}) {
   const days = history.days;
   const current = days.find((day) => day.date === selected) ?? days.at(-1);
   if (!current || !days.some((day) => day.supervised_seconds > 0)) return <div className="empty">最近 14 天还没有监督记录。</div>;
   if (!history.available) return <div className="empty">暂时无法读取监督期间的活动。</div>;
-  const categories = activityLegend(history.activity_categories).filter(({ id }) => days.some((day) => day.seconds[id] > 0));
+  const categories = activityLegend(history.activity_categories).filter(({ id }) =>
+    !(hideAfk && id === "afk") && days.some((day) => day.seconds[id] > 0));
+  // Supervising can outlast captured activity. Sum only the segments in the chart.
+  const activityTotal = (day: ActivityDay) => categories.reduce((sum, { id }) => sum + (day.seconds[id] ?? 0), 0);
+  function supervisionLabel(day: ActivityDay) {
+    if (!day.supervised_seconds) return "无监督记录";
+    return hideAfk ? `活动合计 ${duration(activityTotal(day))}` : `监督 ${duration(day.supervised_seconds)}`;
+  }
   const currentCategories = categories.filter(({ id }) => current.seconds[id] > 0);
   const maxSeconds = Math.max(1800, Math.ceil(Math.max(...days.map(activityTotal)) / 1800) * 1800);
   return <>
@@ -166,8 +175,11 @@ function ActivityChart({ history, selected, onSelect }: { history: ActivityHisto
         })}
       </div>
     </div>
-    {categories.length > 0 && <div className="chart-legend activity-legend" aria-label="活动类别">{categories.map(({ id, name, color }) =>
-      <span key={id}><i style={{ backgroundColor: color }} />{name}</span>)}</div>}
+    <div className="chart-legend activity-legend" aria-label="活动类别">
+      {categories.map(({ id, name, color }) => <span key={id}><i style={{ backgroundColor: color }} />{name}</span>)}
+      {!categories.length && (hideAfk && days.some(day => day.seconds.afk > 0)
+        ? "此期间只有离开记录，关闭隐藏即可查看。" : "监督期间未采集到活动。")}
+    </div>
     <div className="chart-detail" aria-live="polite">
       <div className="split"><strong>{current.date}</strong>
         <small>{supervisionLabel(current)}</small>
@@ -179,6 +191,7 @@ function ActivityChart({ history, selected, onSelect }: { history: ActivityHisto
 }
 
 function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboard: Dashboard | null; refresh: () => void }) {
+  const [hideAfk, setHideAfk] = useState(readHideAfk);
   const [selected, setSelected] = useState("");
   const [html, setHtml] = useState("");
   const [reportError, setReportError] = useState("");
@@ -194,6 +207,12 @@ function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboa
   const documentId = dashboard?.document_id ?? null;
   const dashboardDate = dashboard?.date;
   const writingDays = writing?.documentId === documentId ? writing.days : null;
+
+  function changeHideAfk(checked: boolean) {
+    setHideAfk(checked);
+    try { localStorage.setItem(hideAfkKey, String(checked)); }
+    catch { /* Keep the switch usable when the webview blocks storage. */ }
+  }
 
   useEffect(() => {
     if (!active || !dashboardDate) return;
@@ -261,7 +280,6 @@ function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboa
 
   const chapters = dashboard?.chapters ?? [];
   const goal = dashboard?.goal;
-  const production = dashboard?.production;
   const daysLeft = goal?.days_to_deadline;
   const summary = dashboard?.status?.summary_state;
   const summarizing = pending === "summary" || summary === "pending";
@@ -269,52 +287,57 @@ function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboa
   if (daysLeft === 0) deadlineLabel = "今日截止";
   if (daysLeft != null && daysLeft > 0) deadlineLabel = `剩 ${number(daysLeft)} 日`;
   if (daysLeft != null && daysLeft < 0) deadlineLabel = `逾期 ${number(-daysLeft)} 日`;
+  const timeline = dashboard?.aw_timeline;
+  const timelineLabel = <>打开活动时间线<ArrowUpRight size={14} /></>;
   return <div className="progress-layout">
-    <dl className="progress-totals">
-      <div><dt>今日进度</dt><dd>{percent(production?.today)}</dd><ul>{productionKinds.map(({ key, label, unit }) => {
-        const metric = production?.metrics[key];
-        return <li key={key}><span>{label}</span><strong>{delta(metric?.delta)}{dailyGoalSuffix(metric?.daily_goal)} {unit}</strong></li>;
-      })}</ul></div>
-      <div><dt>总体进度</dt><dd>{percent(production?.overall)}</dd><ul>{productionKinds.map(({ key, label, unit }) => {
-        const metric = production?.metrics[key];
-        return <li key={key}><span>{label}</span><strong>{number(metric?.current)}{metric?.target != null && metric.target > 0 && ` / ${number(metric.target)}`} {unit}</strong></li>;
-      })}</ul></div>
-      <div><dt>总截止日</dt><dd>{deadlineLabel}</dd><p>{goal?.deadline ?? "待设置"}</p></div>
-    </dl>
-    <div className="form-actions panel"><div><h2>写作记录</h2><p>{dashboard?.last_snapshot ? `最近快照 ${dashboard.last_snapshot.slice(0, 16).replace("T", " ")}` : "等待第一次保存快照"}</p></div>
+    <header className="page-heading">
+      <div><h1 className="workbench-title">进度与日报</h1><p>{dashboard?.last_snapshot ? `最近快照 ${dashboard.last_snapshot.slice(0, 16).replace("T", " ")}` : "等待第一次保存快照"}</p></div>
       <div className="horizontal-actions"><button className="secondary" type="button" disabled={Boolean(pending)} onClick={() => void perform("snapshot")}>
         {pending === "snapshot" ? <Spinner /> : <Camera size={17} />}立即快照</button>
         <button className="primary" type="button" disabled={Boolean(pending) || summarizing || !dashboard?.paper_file} onClick={() => void perform("summary")}>
           {summarizing ? <Spinner /> : <FileText size={17} />}{summarizing ? "总结中…" : summary === "error" ? "重试总结" : "总结今日"}</button></div>
-    </div>
+    </header>
     <Feedback text={notice.text} error={notice.error} />
+    <div className="panel progress-totals">
+      <GoalSummary production={dashboard?.production} />
+      <GoalSummary production={dashboard?.production} overall />
+      <div className="deadline" data-overdue={daysLeft != null && daysLeft < 0}>
+        <span><CalendarDays size={16} />总截止日</span>
+        <strong>{deadlineLabel}</strong>
+        <time>{goal?.deadline ?? "待设置"}</time>
+      </div>
+    </div>
     <div className="progress-grid">
       <section className="panel writing-history"><div className="panel-head"><h2>写作热力图</h2><p>最近 91 天 · 文字、图片和表格的净变化</p></div>
         {writingDays ? <WritingHeatmap days={writingDays} selected={historyDate} onSelect={setHistoryDate} />
           : <div className="empty">{writingError ? "暂时无法读取写作记录。" : "正在读取写作记录…"}</div>}
       </section>
-      <section className="panel activity-history"><div className="panel-head"><h2>每日监督活动</h2><p>最近 14 天 · 监督开启期间</p></div>
-        {activity ? <ActivityChart history={activity} selected={historyDate} onSelect={setHistoryDate} />
+      <section className="panel activity-history">
+        <div className="panel-head split">
+          <div><h2>每日监督活动</h2>
+            <p>近 14 天监督时段{timeline && <> · {native
+              ? <button className="text-button" type="button" onClick={() => void openNative("open_activity", { url: timeline })}>{timelineLabel}</button>
+              : <a className="text-button" href={timeline} target="_blank" rel="noreferrer">{timelineLabel}</a>}</>}</p>
+          </div>
+          <label className="afk-switch">
+            <input type="checkbox" role="switch" checked={hideAfk} onChange={event => changeHideAfk(event.target.checked)} />
+            隐藏离开时间
+          </label>
+        </div>
+        {activity ? <ActivityChart history={activity} hideAfk={hideAfk} selected={historyDate} onSelect={setHistoryDate} />
           : <div className="empty">{activityError ? "暂时无法读取活动记录。" : "正在读取活动记录…"}</div>}
-        {dashboard?.aw_timeline && (native ? <button className="text-button" type="button" onClick={() => void openNative("open_activity", { url: dashboard.aw_timeline })}>打开活动时间线<ArrowUpRight size={15} /></button> : <a className="text-button" href={dashboard.aw_timeline} target="_blank" rel="noreferrer">打开活动时间线<ArrowUpRight size={15} /></a>)}
       </section>
-      <section className="panel chapter-progress"><div className="panel-head"><h2>章节进度</h2></div>
+      <section className="panel chapter-progress"><div className="panel-head"><h2><BookOpen size={18} />章节进度</h2></div>
         {chapters.length ? chapters.map((chapter, index) => <div className="progress-row" key={index}>
           <div className="split"><strong>{chapter.title}</strong>{chapter.deadline && <small>截止 {chapter.deadline}</small>}</div>
-          <dl className="chapter-counts">{productionKinds.map(({ key, label, unit }) => {
-            const target = chapter[`target_${key}`];
-            const current = chapter[`current_${key}`];
-            return <div key={key}><dt>{label}</dt><dd>{number(current)}{target > 0 && ` / ${number(target)}`} {unit}</dd>
-              {target > 0 && <progress aria-label={`${chapter.title}${label}进度`} max={target} value={current} />}
-            </div>;
-          })}</dl>
+          <ChapterCounts chapter={chapter} progress={chapter} />
         </div>) : dashboard?.stats.sections.length ? dashboard.stats.sections.map((section, index) => <div className="progress-row" key={index}>
           <strong>{section.path || section.name}</strong>
           <dl className="chapter-counts"><div><dt>文字</dt><dd>{number(section.total)} 字</dd></div>
             <div><dt>图片</dt><dd>{number(section.images)} 张</dd></div><div><dt>表格</dt><dd>{number(section.tables)} 个</dd></div></dl>
         </div>) : <div className="empty">保存稿件并建立章节计划后查看进度。</div>}
       </section>
-      <section className="panel reports-panel"><div className="panel-head split"><h2>写作日报</h2>
+      <section className="panel reports-panel"><div className="panel-head split"><h2><FileText size={18} />写作日报</h2>
         <button className="text-button" type="button" onClick={() => void openReports()}><FolderOpen size={16} />打开目录</button>
       </div>
         {reportDates.length ? <><label className="report-date">日报日期<select value={date} onChange={(event) => setSelected(event.target.value)}>{reportDates.map((item) => <option key={item}>{item}</option>)}</select></label>

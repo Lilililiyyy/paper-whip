@@ -3,7 +3,7 @@
   <h1>Paper Whip 论文小皮鞭</h1>
   <p><strong>给 Word 论文装一个桌面进度条。写了多少字、添了几张图、还差几个表，保存后就能看到。</strong></p>
   <p>Windows x64　·　Word .docx　·　本地日报与可选 AI 复盘　·　AGPL-3.0-only</p>
-  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.1">下载 Windows 正式版 v0.2.1</a></strong>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
+  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.2">下载 Windows 正式版 v0.2.2</a></strong>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
 </div>
 
 ![用虚构数据演示一次 Word 保存。新增 120 字、1 张图和 1 个表格后，今日进度从 0% 变为 80%。](docs/images/demo.gif)
@@ -16,7 +16,7 @@
 
 ## 第一次使用
 
-1. **选择 Windows 版本。** 下载 [MSI 安装包](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.1/Paper-Whip-0.2.1-windows-x64.msi)，按[安装说明](docs/msi.md)操作。也可下载 [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.1/Paper-Whip-0.2.1-windows-x64.zip)，[完整解压](docs/windows.md)后运行 `PaperWhip.exe`。本版安装包未签名，请先核对[发布页](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.1)上的 SHA-256。两种版本都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。
+1. **选择 Windows 版本。** 下载 [MSI 安装包](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.2/Paper-Whip-0.2.2-windows-x64.msi)，按[安装说明](docs/msi.md)操作。也可下载 [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.2/Paper-Whip-0.2.2-windows-x64.zip)，[完整解压](docs/windows.md)后运行 `PaperWhip.exe`。本版安装包未签名，请先核对[发布页](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.2)上的 SHA-256。两种版本都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。
 2. **选一份稿件。** 将随包附带的 [Word 样稿](docs/example/paper-whip-demo.docx)另存为副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。等设置页显示最近快照时间，再开始修改。
 3. **在 Word 里改几行并保存。** 等几秒，再点开悬浮栏。想看完整的进度圈，可在「写作台」导入大纲，填写主题、截止日期和各项目标。[照着样稿复现 80%](docs/sample.md)。
 4. **收工前点「总结今日」。** 在「进度与日报」查看本地 Markdown 日报、章节进度和最近 91 天的写作记录。
@@ -34,15 +34,17 @@
 
 ## 从目录到交稿
 
-**写作台**从 Word 标题提取大纲。为一级章分配阶段日期和文字、图片、表格目标，把小节作为可勾选的任务。每天的目标按剩余工作量和日数调整。
+**写作台**从 Word 标题提取大纲。给每章设好截止日和文字、图片、表格目标后，选中章节就能看到本章进度和下一项任务。小节可逐项勾选，每日目标按剩余工作量和天数调整。
 
 ![写作台中的章节、任务及阶段目标，使用虚构论文演示](docs/images/plan.png)
 
-**进度与日报**按保存记录计算净变化。默认统计汉字和英文单词，排除目录、参考文献和致谢等区段。点击日历中的一天，可查看当日的文字和图表增减。
+**进度与日报**并排展示 91 天写作热力图和 14 天监督活动柱图。点击热力图中的一天，可查看当日的文字和图表净变化。字数默认统计汉字和英文单词，排除目录、参考文献和致谢等区段。
 
 ![虚构的公园可达性论文，展示写作热力图和监督时段的活动统计](docs/images/workspace.png)
 
-**可选的活动监督**需要单独配置 [ActivityWatch](https://activitywatch.net/downloads/) 才能汇总应用时长。监督默认关闭。它和 AI 规划、云端复盘、日报推送都可以跳过。
+**每日监督活动**默认显示全部记录。打开「隐藏离开时间」后，柱图和当日明细会同步更新，活动合计只包含其余分类的时长。工作台会在本机记住上次选择。开关只影响此面板，原始记录、悬浮栏和日报不变。
+
+**设置**页可通过左侧导航跳转到「活动分类」「云端模型」或「隐私设置」，滚动时仍能看到「保存设置」。活动监督默认关闭，需单独配置 [ActivityWatch](https://activitywatch.net/downloads/) 才能汇总应用时长。它和 AI 规划、云端复盘、日报推送都可以跳过。
 
 ## 更多用法
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityRulesPanel } from "./activity-rules";
-import { Cloud, FolderOpen, Play, Radio, Save, Shield, SlidersHorizontal } from "./icons";
+import { Cloud, FolderOpen, Play, Radio, Save, Settings2, Shield, SlidersHorizontal } from "./icons";
 import { errorMessage, native, request } from "./api";
 import type { ActivityRule, Settings, SettingsPatch } from "./api";
 import { Feedback, Spinner } from "./shared";
@@ -11,6 +11,78 @@ const advancedRuleKeys = ["research_patterns", "slack_patterns", "writing_apps",
 const autostartPath = "/api/settings/autostart";
 
 type AutostartStatus = { supported: boolean; enabled: boolean };
+
+const sections = [
+  { id: "paper-heading", label: "跟踪稿件", icon: FolderOpen },
+  { id: "startup-heading", label: "启动", icon: Play },
+  { id: "activity-rule-heading", label: "活动分类", icon: SlidersHorizontal },
+  { id: "model-heading", label: "云端模型", icon: Cloud },
+  { id: "privacy-heading", label: "隐私设置", icon: Shield },
+  { id: "reminder-heading", label: "提醒与复盘", icon: Settings2 },
+  { id: "delivery-heading", label: "采集与推送", icon: Radio },
+];
+
+function settingsSection(id: string) {
+  return document.getElementById(id)?.closest("section");
+}
+
+function SettingsIndex({ active }: { active: boolean }) {
+  const [current, setCurrent] = useState(sections[0].id);
+
+  useEffect(() => {
+    if (!active) return;
+    const panels = sections.flatMap(({ id }) => {
+      const panel = settingsSection(id);
+      return panel ? [{ id, panel }] : [];
+    });
+    if (!panels.length) return;
+    function sync() {
+      const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+      const edge = parseFloat(getComputedStyle(panels[0].panel).scrollMarginTop);
+      // More than one section can fit above the bottom of a tall window.
+      if (atEnd) {
+        const focused = panels.find(({ panel }) =>
+          panel.contains(document.activeElement) && panel.getBoundingClientRect().top >= edge - 1);
+        setCurrent((focused ?? panels[panels.length - 1]).id);
+        return;
+      }
+      let index = panels.length - 1;
+      while (index > 0 && panels[index].panel.getBoundingClientRect().top > edge + 12) index--;
+      setCurrent(panels[index].id);
+    }
+    // Loading or expanding activity rules can move the sections below them.
+    const observer = new ResizeObserver(sync);
+    panels.forEach(({ panel }) => observer.observe(panel));
+    window.addEventListener("focusin", sync);
+    window.addEventListener("scroll", sync);
+    window.addEventListener("resize", sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focusin", sync);
+      window.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+    };
+  }, [active]);
+
+  function jump(id: string) {
+    const panel = settingsSection(id);
+    if (!panel) return;
+    panel.scrollIntoView({ block: "start" });
+    // Continue keyboard navigation from the selected section.
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+  }
+
+  return <nav className="settings-index" aria-label="设置分区">
+    {sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-controls={id}
+      aria-current={current === id ? "location" : undefined} onClick={() => jump(id)}>
+      <Icon size={17} />{label}
+    </button>)}
+    <select aria-label="跳转到设置分区" value={current} onChange={(event) => jump(event.target.value)}>
+      {sections.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  </nav>;
+}
 
 function AutostartSetting({ active }: { active: boolean }) {
   const [status, setStatus] = useState<AutostartStatus | null>(null);
@@ -53,7 +125,7 @@ function AutostartSetting({ active }: { active: boolean }) {
     }
   }
 
-  return <section className="panel settings-paper" aria-labelledby="startup-heading" aria-busy={Boolean(pending)}>
+  return <section className="panel settings-paper settings-startup" aria-labelledby="startup-heading" aria-busy={Boolean(pending)}>
     <div className="panel-head"><div><h2 id="startup-heading"><Play size={19} />启动</h2><p>登录 Windows 后自动打开 Paper Whip 和 ActivityWatch。勾选后立即保存。</p></div></div>
     <label className="check"><input type="checkbox" checked={status?.enabled ?? false}
       disabled={!status?.supported || Boolean(pending)}
@@ -75,7 +147,6 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
   lastSnapshot?: string | null;
   onShowProgress: () => void;
 }) {
-  const modelPanel = useRef<HTMLElement>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [edits, setEdits] = useState<SettingsPatch>({});
   const [confirmDiff, setConfirmDiff] = useState(false);
@@ -92,7 +163,10 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
     return () => abort.abort();
   }, []);
 
-  if (!settings) return notice.error ? <Feedback text={notice.message} error /> : <div className="panel"><Spinner /> 正在读取设置</div>;
+  if (!settings) return <div className="form-stack">
+    <h1 className="workbench-title">设置</h1>
+    {notice.error ? <Feedback text={notice.message} error /> : <div className="panel"><Spinner /> 正在读取设置</div>}
+  </div>;
 
   function update<K extends keyof SettingsPatch>(key: K, value: SettingsPatch[K]) {
     setNotice({ message: "", error: false });
@@ -130,13 +204,14 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
   }
 
   return <div className="settings-layout">
-    <div className="form-actions panel settings-actions">
+    <div className="settings-actions">
+      <h1 className="workbench-title">设置</h1>
       <div className="settings-result">
         {notice.message ? <Feedback text={notice.message} error={notice.error} />
-          : <p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : "选择稿件后，点「保存设置」开始跟踪。"}</p>}
+          : <p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : settings.paper_file ? "设置会保存在本机。" : "选择稿件后，点「保存设置」开始跟踪。"}</p>}
       </div>
       <button type="button" className="text-button model-link" onClick={() => {
-        const panel = modelPanel.current;
+        const panel = settingsSection("model-heading");
         panel?.scrollIntoView({ block: "start" });
         panel?.querySelector("input")?.focus({ preventScroll: true });
       }}><Cloud size={15} />配置 AI</button>
@@ -150,9 +225,10 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
         onSave();
       })}>{pending === "save" ? <Spinner /> : <Save size={17} />}保存设置</button>
     </div>
+    <SettingsIndex active={active} />
     <fieldset className="settings-grid" disabled={Boolean(pending)}>
-      <section className="panel settings-paper">
-        <div className="panel-head"><div><h2><FolderOpen size={19} />跟踪稿件</h2><p>快照会在本机保留 Word 原稿。等首次快照完成后再修改，才能统计这次新增的内容。</p></div></div>
+      <section className="panel settings-paper" aria-labelledby="paper-heading">
+        <div className="panel-head"><div><h2 id="paper-heading"><FolderOpen size={19} />跟踪稿件</h2><p>快照会在本机保留 Word 原稿。等首次快照完成后再修改，才能统计这次新增的内容。</p></div></div>
         <div className="document-path"><label htmlFor="word-file">Word 文件路径</label><div className="path-field"><input id="word-file" value={fields.paper_file ?? ""} placeholder="D:/论文/稿件.docx" onChange={(event) => update("paper_file", event.target.value || null)} />
           {native && <button className="secondary" type="button" onClick={() => void run("pick", async () => {
             const selected = await native?.invoke<string | null>("pick_docx");
@@ -188,10 +264,12 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
           })}>保存高级匹配设置</button>
       </ActivityRulesPanel>
 
-      <section className="panel form-stack" ref={modelPanel}>
-        <div className="panel-head"><div><h2><Cloud size={19} />云端模型</h2><p>本地日报无需密钥。要启用 AI 复盘，填写兼容 OpenAI 的服务信息，测试并保存后再点「总结今日」。</p></div></div>
-        <label>API 地址<input type="url" value={fields.llm_base_url} onChange={(event) => update("llm_base_url", event.target.value)} placeholder="https://api.openai.com/v1" /></label>
-        <label>模型名称<input value={fields.llm_model} onChange={(event) => update("llm_model", event.target.value)} /></label>
+      <section className="panel form-stack" aria-labelledby="model-heading">
+        <div className="panel-head"><div><h2 id="model-heading"><Cloud size={19} />云端模型</h2><p>本地日报无需密钥。要启用 AI 复盘，填写兼容 OpenAI 的服务信息，测试并保存后再点「总结今日」。</p></div></div>
+        <div className="fields duo">
+          <label>API 地址<input type="url" value={fields.llm_base_url} onChange={(event) => update("llm_base_url", event.target.value)} placeholder="https://api.openai.com/v1" /></label>
+          <label>模型名称<input value={fields.llm_model} onChange={(event) => update("llm_model", event.target.value)} /></label>
+        </div>
         <label>API 密钥<input type="password" autoComplete="off" value={edits.llm_api_key ?? ""} onChange={(event) => update("llm_api_key", event.target.value || undefined)} placeholder={edits.llm_api_key === "" ? "保存后移除密钥" : settings.llm_key_configured ? "已配置，填写可更换" : "输入 API 密钥"} /></label>
         {settings.llm_key_configured && <button type="button" className="text-button align-start"
           onClick={() => update("llm_api_key", edits.llm_api_key === "" ? undefined : "")}>
@@ -206,8 +284,8 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
         })}>{pending === "llm" ? <Spinner /> : <Radio size={16} />}测试当前配置</button>
       </section>
 
-      <section className="panel form-stack">
-        <div className="panel-head"><div><h2><Shield size={19} />隐私设置</h2><p>适用于所有稿件。使用 AI 规划时，模型会收到表单中的主题和要求。</p></div></div>
+      <section className="panel form-stack" aria-labelledby="privacy-heading">
+        <div className="panel-head"><div><h2 id="privacy-heading"><Shield size={19} />隐私设置</h2><p>适用于所有稿件。使用 AI 规划时，模型会收到表单中的主题和要求。</p></div></div>
         <label>稿件分享范围<select value={fields.privacy_mode} onChange={(event) => {
           setConfirmDiff(false);
           update("privacy_mode", event.target.value as Settings["privacy_mode"]);
@@ -219,12 +297,14 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
           {numeric("max_diff_chars", "AI 复盘正文摘录字符上限")}
         </> : <p className="hint">AI 复盘只获取稿件统计和活动汇总，章节名用编号代替。已配置的 Webhook 仅收到进度计数。</p>}
         <label className="check"><input type="checkbox" checked={fields.share_activity_titles} onChange={(event) => update("share_activity_titles", event.target.checked)} />额外允许模型接收窗口标题，用于复盘和升级提醒</label>
-        {list("redact_keywords", "脱敏关键词（每行一项）", 2)}
-        {list("redact_patterns", "脱敏正则（每行一项）", 2)}
+        <div className="fields duo">
+          {list("redact_keywords", "脱敏关键词（每行一项）", 2)}
+          {list("redact_patterns", "脱敏正则（每行一项）", 2)}
+        </div>
       </section>
 
-      <section className="panel form-stack">
-        <div className="panel-head"><div><h2><SlidersHorizontal size={19} />提醒与复盘</h2><p>监督开启时按以下规则提醒。日报在本地零点归档。</p></div></div>
+      <section className="panel form-stack" aria-labelledby="reminder-heading">
+        <div className="panel-head"><div><h2 id="reminder-heading"><Settings2 size={19} />提醒与复盘</h2><p>监督开启时按以下规则提醒。日报在本地零点归档。</p></div></div>
         <label className="check"><input type="checkbox" checked={fields.toast_enabled} onChange={(event) => update("toast_enabled", event.target.checked)} />显示 Windows 通知</label>
         <div className="fields duo">{numeric("light_minutes", "轻提醒（分）", 0.1, 0.1)}{numeric("strong_minutes", "升级提醒（分）", 0.1, 0.1)}</div>
         <div className="fields duo">{numeric("word_reminder_minutes", "未保存提醒（分）", 0.1, 0.1)}{numeric("cooldown_minutes", "提醒冷却（分）", 0, 0.1)}</div>
@@ -232,10 +312,12 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
         <label>时区<input value={fields.timezone} onChange={(event) => update("timezone", event.target.value)} /></label>
       </section>
 
-      <section className="panel form-stack">
-        <div className="panel-head"><div><h2><Radio size={19} />采集与推送</h2><p>管理 ActivityWatch 连接和日报通知。</p></div></div>
-        <label>ActivityWatch 本机地址<input type="url" value={fields.aw_url} onChange={(event) => update("aw_url", event.target.value)} /></label>
-        <label>ActivityWatch 设备名<span className="optional">选填</span><input value={fields.aw_hostname ?? ""} onChange={(event) => update("aw_hostname", event.target.value || null)} /></label>
+      <section className="panel form-stack" aria-labelledby="delivery-heading">
+        <div className="panel-head"><div><h2 id="delivery-heading"><Radio size={19} />采集与推送</h2><p>管理 ActivityWatch 连接和日报通知。</p></div></div>
+        <div className="fields duo">
+          <label>ActivityWatch 本机地址<input type="url" value={fields.aw_url} onChange={(event) => update("aw_url", event.target.value)} /></label>
+          <label>ActivityWatch 设备名<span className="optional">选填</span><input value={fields.aw_hostname ?? ""} onChange={(event) => update("aw_hostname", event.target.value || null)} /></label>
+        </div>
         <div className="fields duo">{numeric("debounce_seconds", "保存防抖（秒）", 0.1, 0.1)}{numeric("poll_seconds", "活动轮询（秒）", 0.1, 0.1)}</div>
         <label>推送方式<select value={fields.webhook_kind ?? ""} onChange={(event) => update("webhook_kind", event.target.value || null)}><option value="">关闭</option><option value="feishu">飞书</option><option value="wecom">企业微信</option><option value="dingtalk">钉钉</option><option value="serverchan">Server 酱</option></select></label>
         {fields.webhook_kind && <><label>Webhook 地址<input type="password" autoComplete="off" value={edits.webhook_url ?? ""} onChange={(event) => update("webhook_url", event.target.value || undefined)} placeholder={settings.webhook_configured ? "已配置，填写可更换" : "输入 Webhook 地址"} /></label>

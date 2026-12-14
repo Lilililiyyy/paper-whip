@@ -1,6 +1,6 @@
 # Paper Whip 论文小皮鞭
 
-在 Windows x64 上双击 `Paper-Whip-0.2.1-windows-x64.msi` 安装 **Paper Whip 论文小皮鞭**。完成后从开始菜单打开 **Paper Whip**。程序安装在当前账户的 `%LOCALAPPDATA%\Programs\PaperWhip`。
+在 Windows x64 上双击 `Paper-Whip-0.2.2-windows-x64.msi` 安装 **Paper Whip 论文小皮鞭**。完成后从开始菜单打开 **Paper Whip**。程序安装在当前账户的 `%LOCALAPPDATA%\Programs\PaperWhip`。
 
 - 缺少 Git、Pandoc 或 WebView2 时，从开始菜单打开 **Install Dependencies**，逐项选择是否安装。也可打开 **Windows Guide** 查看手动安装步骤。安装应用本身不会自动下载这些组件。
 - 想用示例练习时，请先把安装目录中的 `docs\example\paper-whip-demo.docx` 复制到自己的文档目录，再按[首次使用指南](windows.md)操作。
@@ -9,7 +9,7 @@
 本版未签名。请从可信来源下载，并把以下命令的结果与发布页提供的 `.msi.sha256` 比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.2.1-windows-x64.msi
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.2.2-windows-x64.msi
 ```
 
 ## 从源码生成 MSI

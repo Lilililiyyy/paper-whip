@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, FileText, FolderOpen, Plus, Save, Sparkles, Trash2 } from "./icons";
-import { dailyGoalSuffix, delta, errorMessage, importOutline, number, percent, productionKinds, request } from "./api";
+import { ArrowDown, ArrowUp, BookOpen, CalendarDays, Check, FileText, FolderOpen, Pin, Plus, Save, SlidersHorizontal, Sparkles, Trash2 } from "./icons";
+import { errorMessage, importOutline, number, request } from "./api";
 import type { Chapter, Dashboard, DraftInput, OutlineTask, Plan } from "./api";
+import { ChapterCounts, GoalSummary } from "./metrics";
 import { Feedback, Spinner } from "./shared";
 
 type EditablePlan = DraftInput & { chapters: Chapter[] };
@@ -99,20 +100,6 @@ function PlanFields({ plan, update }: { plan: EditablePlan; update: (next: Parti
     <p id={mediaHint} className="hint brief-topic">图表目标留空时由 AI 建议，手动保存时按各章合计。填 0 表示不设目标。</p>
     <label className="brief-topic">研究方法与重点<span className="optional">选填</span><textarea rows={2} value={plan.notes} onChange={(event) => update({ notes: event.target.value })} /></label>
   </div>;
-}
-
-function TodayGoal({ dashboard }: { dashboard: Dashboard | null }) {
-  const production = dashboard?.production;
-  const ratio = production?.today;
-  return <section className="today-goal" aria-label="今日进度">
-    <div className="split"><span>今日进度</span><strong>{percent(ratio)}</strong></div>
-    {ratio != null && <progress aria-label="今日目标进度" max={1} value={Math.min(1, Math.max(0, ratio))} />}
-    <dl>{productionKinds.map(({ key, label, unit }) => {
-      const metric = production?.metrics[key];
-      return <div key={key}><dt>{label}</dt><dd>{delta(metric?.delta)}{dailyGoalSuffix(metric?.daily_goal)} {unit}</dd></div>;
-    })}</dl>
-    <small>{dashboard?.goal.deadline ? `总截止日 ${dashboard.goal.deadline}` : "保存写作计划后计算每日目标"}</small>
-  </section>;
 }
 
 export function PlanEditor({ dashboard, onSave, onConfigure }: { dashboard: Dashboard | null; onSave: () => void; onConfigure: () => void }) {
@@ -275,11 +262,11 @@ export function PlanEditor({ dashboard, onSave, onConfigure }: { dashboard: Dash
   if (pending === "loading") return <div className="loading-document"><Spinner /> 正在读取写作计划</div>;
 
   if (!entry && !stored && !editing) return <section className="start-document">
-    <BookOpen size={25} />
+    <span className="chapter-bookmark"><BookOpen size={22} /></span>
     <h1>{dashboard?.paper_file ? "开始写作计划" : "先选一份 Word 稿件"}</h1>
     {!dashboard?.paper_file && <>
-      <p>选好 .docx 并保存设置，论文小皮鞭会在本机保留稿件快照。以后每次保存 Word，就能看到文字和图表的变化。</p>
-      <button type="button" className="primary" onClick={onConfigure}>去设置中选择稿件</button>
+      <p>选好 .docx 并保存设置后，稿件快照会保存在本机。每次保存 Word，都能在这里看到文字、图片和表格的变化。</p>
+      <button type="button" className="primary" onClick={onConfigure}><FolderOpen size={17} />去设置中选择稿件</button>
     </>}
     <p>{dashboard?.paper_file ? "你的论文已经有大纲了吗？" : "也可以先拟一份写作计划。"}</p>
     <div className="entry-options">
@@ -320,36 +307,46 @@ export function PlanEditor({ dashboard, onSave, onConfigure }: { dashboard: Dash
   </section>;
 
   return <div className="write-layout">
+    <header className="page-heading write-toolbar">
+      <div><p>{plan.paper_type} · {editing ? "计划草稿" : "写作计划"}</p>
+        <h1 className="workbench-title">{plan.topic || "未命名论文"}</h1>
+      </div>
+      {!editing ? <button className="secondary" type="button" onClick={openEditor}><SlidersHorizontal size={16} />编辑计划</button>
+        : <div className="horizontal-actions">
+          {stored && <button className="text-button" type="button" disabled={busy} onClick={abandonEdits}>取消编辑</button>}
+          <button className="primary" type="button" disabled={!savable || busy} onClick={() => void run("save", async () => {
+            await save(plan);
+            setEditing(false);
+            setNotice({ message: "计划已保存。", error: false });
+          })}>{pending === "save" ? <Spinner /> : <Save size={16} />}保存计划</button>
+        </div>}
+    </header>
+    {feedback}
     <aside className="outline-pane" aria-label="章节大纲">
-      <div className="outline-header"><BookOpen size={17} /><div><h2>章节大纲</h2>{importName && <small title={importName}>{importName}</small>}</div></div>
+      <div className="outline-header"><BookOpen size={17} /><h2>章节大纲</h2><span>{plan.chapters.length} 章</span></div>
+      {importName && <small title={importName}>{importName}</small>}
+      {chapter && <select aria-label="切换章节" value={selected} disabled={busy} onChange={event => setChosen(Number(event.target.value))}>
+        {plan.chapters.map((item, index) => <option key={index} value={index}>{index + 1} · {item.title || "未命名章节"}</option>)}
+      </select>}
       <ol className="outline-list">
-        {plan.chapters.map((item, index) => <li key={index}>
-          <button type="button" className={selected === index ? "outline-current" : ""} aria-current={selected === index ? "true" : undefined} disabled={busy} onClick={() => setChosen(index)}>
-            <span className="outline-index">{String(index + 1).padStart(2, "0")}</span><span>{item.title || "未命名章节"}</span>
-            {item.tasks.length > 0 && <small>{item.tasks.filter((task) => task.done).length}/{item.tasks.length}</small>}
-          </button>
-          {index === selected && item.tasks.length > 0 && <ol className="outline-children">{item.tasks.map((task, itemIndex) => <li key={itemIndex} data-level={task.level} className={task.done ? "completed" : ""}>{task.title || "未命名任务"}</li>)}</ol>}
-        </li>)}
+        {plan.chapters.map((item, index) => {
+          const done = item.tasks.filter(task => task.done).length;
+          return <li key={index}>
+            <button type="button" className={selected === index ? "outline-current" : ""} aria-current={selected === index ? "true" : undefined} disabled={busy} onClick={() => setChosen(index)}>
+              <span className="outline-index">{String(index + 1).padStart(2, "0")}</span>
+              <span>{item.title || "未命名章节"}</span>
+              {item.tasks.length > 0 && <small aria-label={`完成 ${done} 项，共 ${item.tasks.length} 项`}>
+                {done === item.tasks.length ? <Check size={16} /> : `${done}/${item.tasks.length}`}
+              </small>}
+            </button>
+          </li>;
+        })}
       </ol>
       {editing && <button className="text-button outline-add" type="button" disabled={busy} onClick={addChapter}><Plus size={16} />添加章节</button>}
     </aside>
 
     <section className="write-page" aria-label={editing ? "编辑写作计划" : "今日写作"}>
-      <div className="write-toolbar">
-        <div><small>{editing ? "计划草稿" : "写作计划"}</small><p>{plan.topic || "未命名论文"}</p></div>
-        {!editing ? <button className="secondary" type="button" onClick={openEditor}>编辑计划</button>
-          : <div className="horizontal-actions">
-            {stored && <button className="text-button" type="button" disabled={busy} onClick={abandonEdits}>取消编辑</button>}
-            <button className="primary" type="button" disabled={!savable || busy} onClick={() => void run("save", async () => {
-              await save(plan);
-              setEditing(false);
-              setNotice({ message: "计划已保存。", error: false });
-            })}>{pending === "save" ? <Spinner /> : <Save size={16} />}保存计划</button>
-          </div>}
-      </div>
-      {feedback}
-
-      {editing ? <fieldset className="work-editor" disabled={busy}>
+      {editing ? <fieldset className="panel work-editor" disabled={busy}>
         <section className="editor-section plan-target">
           <details open={!ready || !stored}>
             <summary>论文目标 <small>{number(totals.words)} / {number(plan.target_words || null)} 字</small></summary>
@@ -401,29 +398,43 @@ export function PlanEditor({ dashboard, onSave, onConfigure }: { dashboard: Dash
             setNotice({ message: "写作要点已更新。", error: false });
           })}>{pending === "rewrite" ? <Spinner /> : <Sparkles size={16} />}AI 生成本章要点</button>
         </section> : <p className="hint">在左侧添加章节。</p>}
-      </fieldset> : chapter && <>
-        <div className="reading-head">
-          <div><h1>{chapter.title}</h1>
-            <dl className="chapter-counts">{productionKinds.map(({ key, label, unit }) => {
-              const target = chapter[`target_${key}`];
-              return <div key={key}><dt>{label}</dt><dd>{number(progress?.[`current_${key}`])}{target > 0 && ` / ${number(target)}`} {unit}</dd></div>;
-            })}</dl>
-            {chapter.deadline && <p>截止 {chapter.deadline}</p>}
+      </fieldset> : chapter && <div className="reading-layout">
+        <article className="panel chapter-sheet">
+          <header className="reading-head">
+            <span className="chapter-bookmark" aria-label={`第 ${selected + 1} 章`}>{String(selected + 1).padStart(2, "0")}</span>
+            <div>
+              <h2>{chapter.title}</h2>
+              {chapter.deadline && <p><CalendarDays size={14} />本章截止 <time>{chapter.deadline}</time></p>}
+            </div>
+          </header>
+          <ChapterCounts chapter={chapter} progress={progress} />
+          <section className="next-task">
+            {nextTask >= 0 ? <>
+              <div><span>下一项写作任务</span><strong>{chapter.tasks[nextTask].title}</strong></div>
+              <button className="primary" type="button" disabled={busy} onClick={() => toggleTask(nextTask)}><Check size={16} />标为完成</button>
+            </> : chapter.tasks.length ? <strong><Check size={18} />本章任务已完成</strong>
+              : <><strong>本章还没有任务</strong><button className="secondary" type="button" onClick={openEditor}>添加写作任务</button></>}
+          </section>
+          {chapter.tasks.length > 0 && <section className="reading-section">
+            <div className="split"><h2>本章任务</h2><small>已完成 {chapter.tasks.filter(task => task.done).length} / {chapter.tasks.length}</small></div>
+            <ol className="reading-tasks">
+              {chapter.tasks.map((task, index) => <li key={index} data-level={task.level} className={task.done ? "completed" : ""}>
+                <label className="check"><input type="checkbox" checked={task.done} disabled={busy} onChange={() => toggleTask(index)} />{task.title}</label>
+              </li>)}
+            </ol>
+          </section>}
+        </article>
+        <aside className="writing-margin">
+          <div className="panel today-goal">
+            <GoalSummary production={dashboard?.production} />
+            <p><CalendarDays size={15} />总截止日 <time>{dashboard?.goal.deadline ?? "待设置"}</time></p>
           </div>
-          <TodayGoal dashboard={dashboard} />
-        </div>
-        <section className="next-task">
-          <span>下一项写作任务</span>
-          {nextTask >= 0 ? <div><strong>{chapter.tasks[nextTask].title}</strong><button className="secondary" type="button" disabled={busy} onClick={() => toggleTask(nextTask)}>标为完成</button></div>
-            : <strong>{chapter.tasks.length ? "本章任务已完成" : chapter.points[0] || "在计划里添加本章任务"}</strong>}
-        </section>
-        {chapter.tasks.length > 0 && <section className="reading-section"><h2>本章任务</h2><ol className="reading-tasks">
-          {chapter.tasks.map((task, index) => <li key={index} data-level={task.level} className={task.done ? "completed" : ""}>
-            <label className="check"><input type="checkbox" checked={task.done} disabled={busy} onChange={() => toggleTask(index)} />{task.title}</label>
-          </li>)}
-        </ol></section>}
-        {guidance.length > 0 && <section className="reading-section"><h2>写作要点</h2><ul>{guidance.map((point, index) => <li key={index}>{point}</li>)}</ul></section>}
-      </>}
+          {guidance.length > 0 && <section className="writing-notes">
+            <h2><Pin size={16} />写作要点</h2>
+            <ul>{guidance.map((point, index) => <li key={index}>{point}</li>)}</ul>
+          </section>}
+        </aside>
+      </div>}
     </section>
   </div>;
 }
