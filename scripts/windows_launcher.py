@@ -3,9 +3,19 @@
 import ctypes
 import os
 from pathlib import Path
-import shutil
 import sys
 import traceback
+
+
+PROJECT = Path(sys.executable).resolve().parent
+TOOLS = {"Git": "vendor/git/cmd/git.exe", "Pandoc": "vendor/pandoc/pandoc.exe"}
+WEBVIEW_URL = "https://developer.microsoft.com/microsoft-edge/webview2/#download"
+
+
+def use_private_tools() -> None:
+    """Limit PATH changes to Paper Whip and its children, including the self-test."""
+    private = [str((PROJECT / tool).parent) for tool in TOOLS.values()]
+    os.environ["PATH"] = os.pathsep.join([*private, os.environ.get("PATH", "")]).rstrip(os.pathsep)
 
 
 def data_home() -> Path:
@@ -28,10 +38,17 @@ def webview_installed() -> bool:
 
 
 def missing_dependencies() -> list[str]:
-    missing = [name for name in ("Git", "Pandoc") if not shutil.which(name.lower())]
-    if not webview_installed():
-        missing.append("Microsoft Edge WebView2 Runtime")
-    return missing
+    return [name for name, tool in TOOLS.items() if not (PROJECT / tool).is_file()]
+
+
+def offer_webview() -> None:
+    answer = ctypes.windll.user32.MessageBoxW(
+        None, "这台电脑缺少 Microsoft Edge WebView2 Runtime，桌面界面需要它才能显示。"
+        "\n\n现在打开微软官方下载页吗？安装 Evergreen Runtime 后重新打开 Paper Whip 即可。",
+        "Paper Whip 论文小皮鞭", 0x24,
+    )
+    if answer == 6:  # IDYES
+        os.startfile(WEBVIEW_URL)
 
 
 def alert(message: str) -> None:
@@ -47,9 +64,10 @@ def start() -> int:
         return 1
     missing = missing_dependencies()
     if missing:
-        alert("缺少以下组件\n\n" + "\n".join(missing) +
-              "\n\n请从开始菜单打开 Install Dependencies，或双击程序目录中的 Install-Dependencies.cmd 逐项安装。"
-              "\n也可以参考 Windows.txt 手动安装，然后重新登录 Windows。")
+        alert("缺少内置组件 " + "、".join(missing) + "。请重新安装应用，或完整解压 ZIP（包括 vendor 目录）。")
+        return 1
+    if not webview_installed():
+        offer_webview()
         return 1
     home = data_home()
     home.mkdir(parents=True, exist_ok=True)
@@ -63,6 +81,7 @@ def run() -> int:
     # A development shell may have set paths to an unrelated front end.
     for key in ("PAPER_WHIP_DESKTOP_EXE", "PAPER_WHIP_DESKTOP_DIST"):
         os.environ.pop(key, None)
+    use_private_tools()
     if sys.argv[1:] == ["--self-test"]:
         try:
             from windows_smoke import check_bundle
@@ -73,6 +92,8 @@ def run() -> int:
             Path("self-test-error.log").write_text(traceback.format_exc(), encoding="utf-8")
             return 1
     try:
+        # Windows also searches the working directory before PATH for child executables.
+        os.chdir(PROJECT)
         return start()
     except Exception as error:
         alert(f"启动失败，请检查解压是否完整和当前用户的文件权限。\n\n{error}")

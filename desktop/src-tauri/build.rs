@@ -6,6 +6,10 @@ const COMMANDS: &[&str] = &[
     "show_workspace",
     "hide_island",
     "pick_docx",
+    "pick_folder",
+    "save_docx",
+    "save_export",
+    "show_island",
     "open_reports",
     "open_activity",
 ];

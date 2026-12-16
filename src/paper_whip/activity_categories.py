@@ -123,3 +123,51 @@ def parse_categories(raw) -> tuple[ActivityCategory, ...]:
         if len(rules) != len(set(rules)):
             raise ValueError("一个软件、标题关键词或网站域名只能归到一个分类")
     return categories
+
+
+# Keep the original identifiers and defaults for configurations written before the wizard.
+ACADEMIC_PRESETS = {
+    "general": ("通用学术", "Zotero、NoteExpress、知网、PDF 阅读器、RStudio"),
+    "engineering": ("理工科 / 机械与仿真", "MATLAB、Origin、SolidWorks、Abaqus、ANSYS、KISSsoft"),
+    "computing": ("计算机 / AI", "VS Code、Cursor、PyCharm、Jupyter、终端"),
+    "humanities": ("文社科 / 经管法", "SPSS、Stata、EViews、NVivo、北大法宝"),
+    "medicine": ("医学 / 生物", "GraphPad Prism、ImageJ、PyMOL、SPSS、EndNote"),
+}
+
+
+def academic_categories(preset: str) -> tuple[ActivityCategory, ...]:
+    """Build a validated set of rules for a fresh desktop profile."""
+    if preset not in ACADEMIC_PRESETS:
+        raise ValueError("请选择已有的学科模板。")
+    original = {group.id: group for group in DEFAULT_CATEGORIES}
+    office = original["office"]
+    origins = ("origin", "origin64", "originpro", "originlab")
+    office_apps = tuple(app for app in office.apps if app not in origins)
+    groups = [
+        original["writing"],
+        ActivityCategory(id="office", name="文献与办公", role="work", color=office.color,
+                         apps=(*office_apps, "noteexpress"),
+                         title_keywords=("中国知网", "万方数据", "Google Scholar", "谷歌学术"),
+                         domains=("cnki.net", "wanfangdata.com.cn", "scholar.google.com", "pubmed.ncbi.nlm.nih.gov")),
+        ActivityCategory(id="analysis", name="数据分析与科研工具", role="work", color="#47b9b5",
+                         apps=(*origins, "rstudio", "rgui", "rterm", "jamovi", "jasp", "minitab")),
+    ]
+    if preset == "engineering":
+        groups.append(original["transmission"].model_copy(update={"name": "工程与仿真", "color": "#607dd3"}))
+    elif preset == "computing":
+        groups.append(original["development"])
+    elif preset == "humanities":
+        groups.append(ActivityCategory(
+            id="humanities", name="社科与经管法", role="work", color="#a776c2",
+            apps=("spss", "stats", "stata", "stata-64", "statase-64", "statamp-64", "eviews", "eviews13",
+                  "eviews14", "nvivo", "maxqda"), title_keywords=("北大法宝", "威科先行", "中国裁判文书网"),
+            domains=("pkulaw.com", "wkinfo.com.cn", "wenshu.court.gov.cn"),
+        ))
+    elif preset == "medicine":
+        groups.append(ActivityCategory(
+            id="medicine", name="医学与生物", role="work", color="#607dd3",
+            apps=("prism", "graphpad prism", "imagej", "imagej-win64", "fiji", "pymol", "spss", "stats",
+                  "snapgene", "flowjo", "qupath"),
+        ))
+    groups.extend([original["browser"], original["slacking"]])
+    return parse_categories(groups)

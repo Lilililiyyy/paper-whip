@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 import re
+import shutil
 import socket
 from tempfile import TemporaryDirectory
 
@@ -19,6 +20,18 @@ from paper_whip.workspace import Workspace
 def check_bundle() -> None:
     if not FROZEN or not DESKTOP_EXE.is_file() or not (PROJECT / "scripts/register_autostart.ps1").is_file():
         raise RuntimeError("Packaged desktop files unavailable")
+    for name, relative in (("git", "vendor/git/cmd/git.exe"), ("pandoc", "vendor/pandoc/pandoc.exe")):
+        location = shutil.which(name)
+        if not location or Path(location).resolve() != PROJECT / relative:
+            raise RuntimeError(f"The bundled {name} was not selected.")
+    for relative in ("vendor/activitywatch/aw-qt.exe", "vendor/activitywatch/aw-server/aw-server.exe",
+                     "vendor/activitywatch/aw-server-rust/aw-server-rust.exe",
+                     "vendor/activitywatch/aw-watcher-afk/aw-watcher-afk.exe",
+                     "vendor/activitywatch/aw-watcher-window/aw-watcher-window.exe", "licenses/vendor/SHA256SUMS.txt",
+                     "licenses/vendor/activitywatch-LICENSE.txt", "licenses/vendor/git-COPYING.txt",
+                     "licenses/vendor/pandoc-COPYING.md", "docs/example/paper-whip-demo.docx"):
+        if not (PROJECT / relative).is_file():
+            raise RuntimeError(f"Missing packaged file: {relative}")
     with OpenAI(api_key="test", base_url="http://127.0.0.1/") as client:
         # Resolve lazy SDK imports without issuing an API request.
         if not callable(client.chat.completions.create):

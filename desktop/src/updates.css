@@ -1,0 +1,16 @@
+.updates-panel { margin-top: var(--gap); }
+.updates-tip {
+  position: fixed;
+  z-index: 5;
+  right: var(--inset);
+  bottom: 22px;
+  max-width: calc(100% - 2 * var(--inset));
+  padding: 12px 16px;
+  background: var(--paper);
+  color: var(--accent);
+  border: 1px solid #afd1c1;
+  border-radius: 12px;
+  box-shadow: 0 6px 22px rgb(20 87 70 / 14%);
+}
+.updates-tip .text-button:last-child { margin-left: 4px; color: var(--muted); }
+.updates-tip .feedback { margin-top: 8px; }

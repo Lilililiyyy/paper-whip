@@ -32,7 +32,8 @@ export function activityAppearance(id: Category, categories?: ActivityCategory[]
 export function activityLegend(categories?: ActivityCategory[]) {
   return categories ?? legacyActivityCategories;
 }
-export type Alert = { id: string | number; severity: "light" | "strong" | "word"; title: string; message: string; at: string };
+export type Presentation = { privacy: boolean; quiet: boolean; sound: "off" | "tap" | "chime" };
+export type Alert = { can_correct?: boolean; id: string | number; severity: "light" | "strong" | "word"; title: string; message: string; at: string };
 export type OutlineTask = { title: string; level: number; done: boolean };
 type MediaTargets = { target_images: number; target_tables: number };
 export type Chapter = MediaTargets & { title: string; match_terms: string[]; target_words: number; deadline: string | null; points: string[]; tasks: OutlineTask[] };
@@ -67,6 +68,7 @@ export type Dashboard = {
   goal: Goal;
   production: ProductionProgress;
   paper_file: string | null;
+  directory_mode?: boolean;
   document_id: string | null;
   stats: { total: number; chinese: number; english: number; tables: number; images: number; equations: number; sections: Array<{ name: string; path: string; total: number; level: number; images?: number; tables?: number; target?: number | null }> };
   chapters: ChapterProgress[];
@@ -79,6 +81,7 @@ export type Dashboard = {
   activity_categories?: ActivityCategory[];
   aw_timeline: string;
   status: {
+    presentation?: Presentation;
     activity_available: boolean | null; browser_available: boolean; category: Category; last_poll: string | null;
     supervision_enabled: boolean; supervision_revision: number; alert: Alert | null;
     summary_state: "pending" | "ready" | "error" | null;
@@ -106,6 +109,7 @@ export type ActivityRulePreview = {
 export type ActivityRuleChangeResult = { rules: ActivityRule[]; undo_token: string | null };
 
 export type Settings = {
+  directory_mode: boolean; paper_dir: string | null; excluded_dirs: string[];
   paper_file: string | null; llm_base_url: string; llm_model: string; llm_key_configured: boolean;
   persona: string; llm_timeout: number; aw_url: string; aw_hostname: string | null; timezone: string;
   privacy_mode: "diff" | "metadata_only"; share_activity_titles: boolean; redact_keywords: string[]; redact_patterns: string[];

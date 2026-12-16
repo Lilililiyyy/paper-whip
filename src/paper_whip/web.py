@@ -22,8 +22,13 @@ import uvicorn
 from .activity_categories import ActivityCategory
 from .activity_rules import ActivityRule
 from .autostart import autostart_status
+from .coach import line
+from .coaching_web import register_coach
 from .desktop_startup import DESKTOP_DIST
 from .llm import ModelFailure
+from .onboarding import OnboardingRequest
+from .tracking import register_tracking
+from .updates import register_updates
 from .outline import MAX_OUTLINE_UPLOAD, extract_outline
 from .planner import (
     PaperPlan,
@@ -172,7 +177,7 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
         aw_url = urlsplit(active_config.aw_url)
         aw_timeline = aw_url._replace(path=aw_url.path.rstrip("/") + "/", query="", fragment="/timeline")
         status = active_runtime.status() if active_runtime is not None else None
-        paper_file = getattr(active_config, "paper_file", None)
+        paper_file = getattr(active_config, "tracked_path", getattr(active_config, "paper_file", None))
         return {
             "date": today.isoformat(),
             "goal": goal,
@@ -185,6 +190,7 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
             "reports_revision": _modified(active_reports.directory) if services is not None else None,
             "aw_timeline": urlunsplit(aw_timeline),
             "status": status,
+            "directory_mode": getattr(active_config, "directory_mode", False),
             "paper_file": str(paper_file) if paper_file else None,
             "document_id": paper_key(active_config) if paper_file else None,
             "focus": workspace.focus(services, now, status) if services is not None else {},
@@ -222,7 +228,9 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
                          "tables": current["tables"] - previous["tables"],
                          "snapshots": state["snapshots"],
                          "today": production["today"] if state["last_snapshot"] else None})
-        return {"days": rows}
+        progressed = any(rows[-1][key] > 0 for key in ("words", "images", "tables"))
+        return {"days": rows, "document_id": paper_key(services.config),
+                "quote": line(services.config, "progress" if progressed else "rest", public=True)}
 
     @app.get("/api/activity/history")
     def activity_history(days: int = Query(14, ge=1, le=31)):
@@ -299,6 +307,22 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
             raise HTTPException(422, str(error)) from None
         except RuntimeError as error:
             raise HTTPException(502, str(error)) from None
+
+    register_tracking(app, workspace, checked)
+    register_coach(app, workspace, checked)
+    register_updates(app, workspace, checked)
+
+    @app.get("/api/onboarding")
+    def onboarding_options():
+        return workspace.onboarding_options()
+
+    @app.post("/api/onboarding")
+    def finish_onboarding(payload: OnboardingRequest):
+        return checked(workspace.finish_onboarding, payload)
+
+    @app.post("/api/onboarding/open-demo")
+    def open_onboarding_demo():
+        return checked(workspace.open_onboarding_demo)
 
     @app.get("/api/settings")
     def read_settings():
@@ -401,7 +425,7 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
         today = datetime.now(services.config.tz).date()
         sections = []
         if payload.use_current_document:
-            if not services.config.paper_file:
+            if not services.config.tracked_path:
                 raise HTTPException(422, "先选择要追踪的 Word 文档")
             if request.headers.get("x-paper-whip-document") != paper_key(services.config):
                 raise HTTPException(409, "已切换 Word 文档。刷新写作台后重试。")
@@ -412,7 +436,7 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
     def supplement(payload: SupplementRequest, request: Request):
         services = workspace.active()
         document_id = paper_key(services.config)
-        if services.config.paper_file and request.headers.get("x-paper-whip-document") != document_id:
+        if services.config.tracked_path and request.headers.get("x-paper-whip-document") != document_id:
             raise HTTPException(409, "已切换 Word 文档。刷新写作台后重试。")
         draft = checked(supplement_plan, services.model, payload, datetime.now(services.config.tz).date())
         if paper_key(workspace.active().config) != document_id:
@@ -429,10 +453,13 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
         return {"points": checked(rewrite_points, services.model, request.plan, request.plan.chapters[request.chapter_index])}
 
     @app.post("/api/control/supervision")
-    def change_supervision(change: EnabledChange):
+    def change_supervision(change: EnabledChange, request: Request):
         with workspace.lock:
             services = workspace.active()
-            if change.enabled and not services.config.paper_file:
+            key = request.headers.get("x-paper-whip-document")
+            if key and key != paper_key(services.config):
+                raise HTTPException(409, "稿件已切换，请重新操作。")
+            if change.enabled and not services.config.tracked_path:
                 raise HTTPException(422, "先选择要追踪的 Word 文档")
             if not workspace.running:
                 raise HTTPException(409, "后台监控尚未启动")
@@ -446,7 +473,7 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
                     "summary": services.runtime.request_report, "open-reports": workspace.open_reports}
         if action not in commands:
             raise HTTPException(404, "未知操作")
-        if action in {"snapshot", "report", "summary"} and not services.config.paper_file:
+        if action in {"snapshot", "report", "summary"} and not services.config.tracked_path:
             raise HTTPException(422, "先选择要追踪的 Word 文档")
         if action in {"report", "summary"} and not workspace.running:
             raise HTTPException(409, "后台监控尚未启动")

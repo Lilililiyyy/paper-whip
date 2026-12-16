@@ -24,12 +24,21 @@ def document_workspace(data_dir: Path, paper_file: Path | None) -> Path:
     return data_dir / "documents" / key
 
 
+def is_manuscript(path: Path) -> bool:
+    return (path.suffix.casefold() == ".docx" and not path.name.startswith(("~", "."))
+            and not path.stem.casefold().endswith((".tmp", ".temp", ".bak")))
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     paper_dir: Path | None = None
     paper_file: Path | None = None
     single_document_only: bool = False
+    directory_mode: bool = Field(default=False, strict=True)
+    excluded_dirs: list[str] = Field(default_factory=lambda: ["备份", "历史版本", "backup", "backups"], max_length=100)
+    # Save As links contain path hashes only. Never let a web client designate a workspace ID.
+    document_links: dict[str, str] = Field(default_factory=dict)
     data_dir: Path = Path(".paper-whip")
     reports_dir: Path = Path("reports")
     timezone: str = "Asia/Shanghai"
@@ -76,8 +85,30 @@ class Settings(BaseModel):
         return ZoneInfo(self.timezone)
 
     @property
+    def tracked_path(self) -> Path | None:
+        return self.paper_dir if self.directory_mode else self.paper_file
+
+    @property
     def document_data_dir(self) -> Path:
-        return document_workspace(self.data_dir, self.paper_file)
+        folder = document_workspace(self.data_dir, self.tracked_path)
+        if self.paper_file and folder.name in self.document_links:
+            return folder.with_name(self.document_links[folder.name])
+        return folder
+
+    @field_validator("document_links")
+    @classmethod
+    def validate_links(cls, links: dict[str, str]) -> dict[str, str]:
+        if any(not re.fullmatch("[a-f0-9]{24}", key) for pair in links.items() for key in pair):
+            raise ValueError("稿件关联记录无效")
+        return links
+
+    @field_validator("excluded_dirs")
+    @classmethod
+    def validate_excluded_dirs(cls, names: list[str]) -> list[str]:
+        names = [name.strip() for name in names]
+        if any(name in {"", ".", ".."} or len(name) > 255 or re.search(r'[/\\:*?"<>|]', name) for name in names):
+            raise ValueError("排除项请只填写子文件夹名，每行一个")
+        return list(dict.fromkeys(names))
 
     @model_validator(mode="before")
     @classmethod
@@ -89,10 +120,15 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def validate_document(self):
+        if self.directory_mode:
+            if not self.paper_dir or self.paper_file:
+                raise ValueError("文件夹模式需要选择一个论文文件夹，不能同时选择单份稿件")
+            self.paper_dir = self.paper_dir.expanduser().resolve()
+            self.single_document_only = False
         if self.paper_file is not None:
             selected = self.paper_file.expanduser()
             resolved = selected.resolve()
-            if any(path.suffix.lower() != ".docx" or path.name.startswith("~$") for path in (selected, resolved)):
+            if not all(is_manuscript(path) for path in (selected, resolved)):
                 raise ValueError("请选择 Word 正式稿件（.docx）")
             if resolved.exists() and not resolved.is_file():
                 raise ValueError("论文路径必须指向文件")
@@ -184,7 +220,10 @@ class Settings(BaseModel):
 def load_settings(path: Path, *, allow_missing: bool = False) -> Settings:
     path = path.expanduser().resolve()
     if allow_missing and not path.exists():
-        raw = {"paper_dir": str(path.parent), "single_document_only": True}
+        from .activity_categories import academic_categories
+
+        raw = {"paper_dir": str(path.parent), "single_document_only": True,
+               "activity_categories": academic_categories("general")}
     else:
         with path.open(encoding="utf-8-sig") as stream:
             raw = yaml.safe_load(stream)

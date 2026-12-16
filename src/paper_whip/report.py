@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from .activity_categories import category_id
+from .coach import feedback
 from .config import Settings
 from .llm import LanguageModel
 from .notifier import push_report
@@ -267,7 +268,7 @@ class Reports:
             used_ai = True
         else:
             added = any(artifacts["metrics"][field]["delta"] > 0 for field in ("words", "images", "tables"))
-            mentor = "今天已有可比较的写作进度。明天接着处理同一处具体改动。" if added else "先定下一个能保存的小改动，再开始今天的第一个写作时段。"
+            mentor, _ = feedback(self.config, "progress" if added else "rest", numbers)
         tomorrow = ai.get("tomorrow")
         if isinstance(tomorrow, str) and tomorrow.strip():
             used_ai = True

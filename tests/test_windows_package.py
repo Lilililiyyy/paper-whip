@@ -1,7 +1,10 @@
+import hashlib
+import io
 import os
 from pathlib import Path
-import subprocess
 import sys
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -18,6 +21,11 @@ def launcher(tmp_path, monkeypatch):
     dist.mkdir(parents=True)
     (dist / "index.html").touch()
     exe.touch()
+    for tool in windows_launcher.TOOLS.values():
+        (tmp_path / tool).parent.mkdir(parents=True)
+        (tmp_path / tool).touch()
+    monkeypatch.setattr(windows_launcher, "PROJECT", tmp_path)
+    monkeypatch.setattr(windows_launcher, "webview_installed", lambda: True)
     monkeypatch.setattr(desktop_startup, "DESKTOP_EXE", exe)
     monkeypatch.setattr(desktop_startup, "DESKTOP_DIST", dist)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
@@ -26,7 +34,6 @@ def launcher(tmp_path, monkeypatch):
 
 def test_windows_app_uses_per_user_data(launcher, tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(launcher, "missing_dependencies", lambda: [])
     monkeypatch.setattr(cli, "main", lambda args: calls.append(args) or 0)
     assert launcher.start() == 0
     home = tmp_path / "Local/PaperWhip"
@@ -34,62 +41,98 @@ def test_windows_app_uses_per_user_data(launcher, tmp_path, monkeypatch):
     assert calls == [["--config", str(home / "config.yaml"), "desktop", "--start-activitywatch"]]
 
 
-def test_incomplete_archive_explains_how_to_recover(launcher, monkeypatch):
+def test_incomplete_archive_explains_how_to_recover(launcher, tmp_path, monkeypatch):
     messages = []
     monkeypatch.setattr(launcher, "alert", messages.append)
-    monkeypatch.setattr(launcher, "missing_dependencies", lambda: ["Pandoc"])
+    (tmp_path / "vendor/pandoc/pandoc.exe").unlink()
     assert launcher.start() == 1
-    assert "Pandoc" in messages[-1] and "Install-Dependencies.cmd" in messages[-1]
+    assert "Pandoc" in messages[-1] and "vendor" in messages[-1]
     desktop_startup.DESKTOP_EXE.unlink()
     assert launcher.start() == 1
     assert "解压" in messages[-1]
     assert not launcher.data_home().exists()
 
 
-def test_missing_dependencies_before_first_launch(launcher, monkeypatch):
-    messages = []
-    monkeypatch.setattr(launcher, "alert", messages.append)
-    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)
+@pytest.mark.parametrize("self_test", [True, False])
+def test_bundled_tools_are_first_on_path(launcher, tmp_path, monkeypatch, self_test):
+    paths = []
+    monkeypatch.setenv("PATH", "system")
+    monkeypatch.chdir(tmp_path)
+    if self_test:
+        monkeypatch.setattr(sys, "argv", ["PaperWhip.exe", "--self-test"])
+        monkeypatch.setitem(sys.modules, "windows_smoke", SimpleNamespace(
+            check_bundle=lambda: paths.append(os.environ["PATH"])))
+    else:
+        monkeypatch.setattr(sys, "argv", ["PaperWhip.exe"])
+        monkeypatch.setattr(launcher, "start", lambda: paths.append(os.environ["PATH"]) or 0)
+    assert launcher.run() == 0
+    assert paths[0].split(os.pathsep) == [str(tmp_path / "vendor/git/cmd"), str(tmp_path / "vendor/pandoc"), "system"]
+
+
+@pytest.mark.parametrize("accept", [True, False])
+def test_webview_open_requires_consent(launcher, monkeypatch, accept):
+    opened = []
+    dialog = SimpleNamespace(MessageBoxW=lambda *_: 6 if accept else 7)
     monkeypatch.setattr(launcher, "webview_installed", lambda: False)
+    monkeypatch.setattr(launcher.ctypes, "windll", SimpleNamespace(user32=dialog), raising=False)
+    monkeypatch.setattr(os, "startfile", opened.append, raising=False)
     assert launcher.start() == 1
-    assert all(name in messages[0] for name in ("Git", "Pandoc", "WebView2", "Install-Dependencies.cmd", "Windows.txt"))
+    assert opened == ([launcher.WEBVIEW_URL] if accept else [])
     assert not launcher.data_home().exists()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows dependency installer")
-@pytest.mark.parametrize(("installed", "webview", "answers", "result", "expected_links", "expected_installs"), [
-    (True, "123.0.0.1", None, 0, [], []),
-    (False, "", None, 0, ["git-scm.com", "pandoc.org", "microsoft.com"], []),
-    (True, "0.0.0.0", "N", 0, ["microsoft.com"], []),
-    (False, "", "YYY", 0, [], ["Git.Git", "JohnMacFarlane.Pandoc", "Microsoft.EdgeWebView2Runtime"]),
-    (False, "123.0.0.1", "YN", -2147024891, ["git-scm.com", "pandoc.org"], ["Git.Git"]),
-])
-def test_dependency_setup(tmp_path, installed, webview, answers, result, expected_links, expected_installs):
-    # Exercise cmd, where and choice. Isolate all package manager and registry operations.
-    env = {key: os.environ[key] for key in ("SystemRoot", "COMSPEC", "WINDIR", "PATHEXT")}
-    env.update(LOCALAPPDATA=str(tmp_path), PATH=str(Path(env["SystemRoot"]) / "System32"))
-    if installed:
-        for name in ("git.exe", "pandoc.exe"):
-            (tmp_path / name).touch()
-    if answers is not None:
-        winget = tmp_path / "Microsoft/WindowsApps/winget.exe"
-        winget.parent.mkdir(parents=True)
-        winget.touch()
-    (tmp_path / "registry.cmd").write_text(f"@echo pv    REG_SZ    {webview}\n", encoding="ascii")
-    (tmp_path / "installer.cmd").write_text(f"@echo INSTALL %6\n@exit /b {result}\n", encoding="ascii")
-    source = Path(__file__).resolve().parents[1] / "scripts/Install-Dependencies.cmd"
-    script = source.read_text(encoding="utf-8").replace("reg.exe query", "call registry.cmd query")
-    script = script.replace('"%winget%" install', "call installer.cmd install")
-    assert '"%winget%" install' not in script and "call installer.cmd install" in script
-    (tmp_path / "setup.cmd").write_text(script, encoding="utf-8", newline="\r\n")
-    run = subprocess.run([env["COMSPEC"], "/d", "/c", "setup.cmd"], cwd=tmp_path, env=env,
-                         input=((answers or "") + " ").encode(), capture_output=True, timeout=15)
-    output = run.stdout.decode("utf-8", errors="replace")
-    assert run.returncode == int(bool(expected_links)), output
-    assert output.count("https://") == len(expected_links)
-    assert all(link in output for link in expected_links)
-    installs = [line.removeprefix("INSTALL ") for line in output.splitlines() if line.startswith("INSTALL ")]
-    assert installs == expected_installs
+@pytest.fixture
+def vendor(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import windows_vendor
+
+    return windows_vendor
+
+
+def test_vendor_download_checks_before_publishing(vendor, tmp_path, monkeypatch):
+    target = tmp_path / "cache" / "tool.zip"
+    checksum = hashlib.sha256(b"expected").hexdigest()
+    bodies = iter((b"incomplete", b"expected"))
+    monkeypatch.setattr(vendor, "urlopen", lambda *_, **kwargs: io.BytesIO(next(bodies)))
+    with pytest.raises(ValueError, match="SHA-256"):
+        vendor.fetch(target, "https://example.org/tool.zip", checksum)
+    assert not target.exists()
+    vendor.fetch(target, "https://example.org/tool.zip", checksum)
+    assert target.read_bytes() == b"expected"
+
+
+def test_vendor_offline_cache_preserves_notices_and_checks_hashes(vendor, tmp_path, monkeypatch):
+    archive = tmp_path / "tool.zip"
+    with ZipFile(archive, "w") as package:
+        package.writestr("tool-1.0/cmd/tool.exe", b"executable")
+        package.writestr("tool-1.0/docs/NOTICE", b"notice")
+    (tmp_path / "COPYING").write_bytes(b"license")
+    monkeypatch.setattr(vendor, "LICENSES", {"COPYING": ("https://example.org/LICENSE", hashlib.sha256(b"license").hexdigest())})
+    monkeypatch.setattr(vendor, "PACKAGES", {"tool": (
+        "https://example.org/tool.zip", hashlib.sha256(archive.read_bytes()).hexdigest(), "cmd/tool.exe",
+    )})
+    monkeypatch.setattr(vendor, "urlopen", lambda *_: pytest.fail("unexpected network request"))
+    target = tmp_path / "packaged"
+    vendor.install(target, tmp_path)
+    assert (target / "vendor/tool/cmd/tool.exe").read_bytes() == b"executable"
+    assert (target / "vendor/tool/docs/NOTICE").read_bytes() == b"notice"
+    assert (target / "licenses/vendor/COPYING").read_bytes() == b"license"
+    assert "https://example.org/tool.zip" in (target / "licenses/vendor/SHA256SUMS.txt").read_text()
+    archive.write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="SHA-256"):
+        vendor.install(tmp_path / "another", tmp_path)
+    assert not (tmp_path / "another/vendor/tool").exists()
+
+
+@pytest.mark.parametrize("name", ["../outside", "C:/outside", "dir\\..\\outside", "/outside", "extra/tool.exe"])
+def test_vendor_refuses_unsafe_or_ambiguous_paths(vendor, tmp_path, name):
+    archive = tmp_path / "tool.zip"
+    with ZipFile(archive, "w") as package:
+        package.writestr("tool.exe", b"test")
+        package.writestr(name, b"unexpected")
+    with pytest.raises(ValueError):
+        vendor.extract(archive, tmp_path / "app", "tool.exe")
+    assert not (tmp_path / "outside").exists()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows startup task")

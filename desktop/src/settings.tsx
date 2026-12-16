@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Updates } from "./updates";
+import { PhraseSettings } from "./writing";
 import { ActivityRulesPanel } from "./activity-rules";
 import { Cloud, FolderOpen, Play, Radio, Save, Settings2, Shield, SlidersHorizontal } from "./icons";
 import { errorMessage, native, request } from "./api";
@@ -6,7 +8,7 @@ import type { ActivityRule, Settings, SettingsPatch } from "./api";
 import { Feedback, Spinner } from "./shared";
 
 type Numbers = "light_minutes" | "strong_minutes" | "word_reminder_minutes" | "cooldown_minutes" | "message_grace_minutes" | "debounce_seconds" | "poll_seconds" | "max_diff_chars" | "backfill_days" | "llm_timeout";
-type Lists = "redact_keywords" | "redact_patterns" | "excludes" | "research_patterns" | "slack_patterns" | "writing_apps" | "message_apps";
+type Lists = "redact_keywords" | "redact_patterns" | "excludes" | "excluded_dirs" | "research_patterns" | "slack_patterns" | "writing_apps" | "message_apps";
 const advancedRuleKeys = ["research_patterns", "slack_patterns", "writing_apps", "message_apps"] as const;
 const autostartPath = "/api/settings/autostart";
 
@@ -19,7 +21,9 @@ const sections = [
   { id: "model-heading", label: "云端模型", icon: Cloud },
   { id: "privacy-heading", label: "隐私设置", icon: Shield },
   { id: "reminder-heading", label: "提醒与复盘", icon: Settings2 },
+  { id: "phrase-heading", label: "本地语录包", icon: Settings2 },
   { id: "delivery-heading", label: "采集与推送", icon: Radio },
+  { id: "updates-heading", label: "更新与反馈", icon: Cloud },
 ];
 
 function settingsSection(id: string) {
@@ -138,7 +142,7 @@ function AutostartSetting({ active }: { active: boolean }) {
   </section>;
 }
 
-export function SettingsEditor({ onSave, active, date, activityRevision, trackedFile, lastSnapshot, onShowProgress }: {
+export function SettingsEditor({ onSave, active, privacy, date, activityRevision, trackedFile, lastSnapshot, onShowProgress }: {
   onSave: () => void;
   active: boolean;
   date?: string;
@@ -146,10 +150,12 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
   trackedFile?: string | null;
   lastSnapshot?: string | null;
   onShowProgress: () => void;
+  privacy: boolean;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [edits, setEdits] = useState<SettingsPatch>({});
   const [confirmDiff, setConfirmDiff] = useState(false);
+  const [continueFrom, setContinueFrom] = useState<string | null>(null);
   const [lineEdits, setLineEdits] = useState<Partial<Record<Lists, string>>>({});
   const [pending, setPending] = useState("");
   const [ruleBusy, setRuleBusy] = useState(false);
@@ -157,11 +163,13 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
 
   useEffect(() => {
     const abort = new AbortController();
-    request<Settings>("/api/settings", "GET", undefined, abort.signal).then(setSettings).catch((error: unknown) => {
+    request<Settings>("/api/settings", "GET", undefined, abort.signal).then((result) => {
+      if (!abort.signal.aborted) setSettings(result);
+    }).catch((error: unknown) => {
       if (!abort.signal.aborted) setNotice({ message: errorMessage(error), error: true });
     });
     return () => abort.abort();
-  }, []);
+  }, [trackedFile]);
 
   if (!settings) return <div className="form-stack">
     <h1 className="workbench-title">设置</h1>
@@ -174,7 +182,16 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
   }
 
   const fields = { ...settings, ...edits };
-  const patch = { ...edits, ...Object.fromEntries(Object.entries(lineEdits).map(([key, value]) => [key, value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)])) };
+  const folder = fields.directory_mode;
+  const selectedPath = folder ? fields.paper_dir : fields.paper_file;
+  const savedPath = settings.directory_mode ? settings.paper_dir : settings.paper_file;
+  const canContinue = !folder && settings.paper_file && selectedPath && settings.paper_file !== selectedPath;
+  const patch = { ...edits, ...(canContinue && continueFrom ? { continue_from: continueFrom } : {}),
+    ...Object.fromEntries(Object.entries(lineEdits).map(([key, value]) => [key, value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)])) };
+  function setPath(path: string) {
+    setContinueFrom(null);
+    update(folder ? "paper_dir" : "paper_file", path || null);
+  }
   const dirty = Object.values(patch).some((value) => value !== undefined);
   const enablingDiff = fields.privacy_mode === "diff" && settings.privacy_mode !== "diff";
   const needsConfirmation = enablingDiff && !confirmDiff;
@@ -208,7 +225,7 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
       <h1 className="workbench-title">设置</h1>
       <div className="settings-result">
         {notice.message ? <Feedback text={notice.message} error={notice.error} />
-          : <p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : settings.paper_file ? "设置会保存在本机。" : "选择稿件后，点「保存设置」开始跟踪。"}</p>}
+          : <p>{needsConfirmation ? "请在隐私设置中确认发送范围。" : dirty ? "有尚未保存的修改。" : savedPath ? "设置会保存在本机。" : "选择稿件后，点「保存设置」开始跟踪。"}</p>}
       </div>
       <button type="button" className="text-button model-link" onClick={() => {
         const panel = settingsSection("model-heading");
@@ -218,6 +235,7 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
       <button className="primary" type="button" disabled={!dirty || needsConfirmation || Boolean(pending) || ruleBusy} onClick={() => void run("save", async () => {
         await request("/api/settings", "PUT", enablingDiff ? { ...patch, confirm_diff: confirmDiff } : patch);
         setConfirmDiff(false);
+        setContinueFrom(null);
         setSettings(await request<Settings>("/api/settings"));
         setEdits({});
         setLineEdits({});
@@ -228,15 +246,33 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
     <SettingsIndex active={active} />
     <fieldset className="settings-grid" disabled={Boolean(pending)}>
       <section className="panel settings-paper" aria-labelledby="paper-heading">
-        <div className="panel-head"><div><h2 id="paper-heading"><FolderOpen size={19} />跟踪稿件</h2><p>快照会在本机保留 Word 原稿。等首次快照完成后再修改，才能统计这次新增的内容。</p></div></div>
-        <div className="document-path"><label htmlFor="word-file">Word 文件路径</label><div className="path-field"><input id="word-file" value={fields.paper_file ?? ""} placeholder="D:/论文/稿件.docx" onChange={(event) => update("paper_file", event.target.value || null)} />
+        <div className="panel-head"><div><h2 id="paper-heading"><FolderOpen size={19} />跟踪稿件</h2><p>快照会在本机保留 Word / WPS 原稿。等首次快照完成后再修改，才能统计这次新增的内容。</p></div></div>
+        <div className="rule-filters align-start" role="group" aria-label="跟踪模式">
+          {[false, true].map((directory) => <button type="button" key={String(directory)} aria-pressed={folder === directory} onClick={() => {
+            if (folder === directory) return;
+            setContinueFrom(null);
+            update("directory_mode", directory);
+            update("paper_file", directory ? null : settings.paper_file);
+            update("paper_dir", directory ? settings.paper_dir : null);
+          }}>{directory ? "论文文件夹" : "单份总稿"}</button>)}
+        </div>
+        <div className="document-path"><label htmlFor="word-file">{folder ? "章节文件夹路径" : "Word / WPS 文件路径"}</label>
+          <div className="path-field"><input id="word-file" value={selectedPath ?? ""} placeholder={folder ? "D:/论文/各章" : "D:/论文/稿件.docx"} onChange={(event) => setPath(event.target.value)} />
           {native && <button className="secondary" type="button" onClick={() => void run("pick", async () => {
-            const selected = await native?.invoke<string | null>("pick_docx");
-            if (selected) update("paper_file", selected);
-          })}><FolderOpen size={16} />选择文件</button>}</div></div>
-        {fields.paper_file && fields.paper_file === settings.paper_file &&
+            const selected = await native?.invoke<string | null>(folder ? "pick_folder" : "pick_docx");
+            if (selected) setPath(selected);
+          })}><FolderOpen size={16} />{folder ? "选择文件夹" : "选择文件"}</button>}</div></div>
+        {folder && <>
+          <p className="hint">此文件夹及子文件夹中的 .docx 都会存入同一份历史记录并合并统计。请把无关文件、总稿和备份单独存放，防止重复计数。</p>
+          {list("excluded_dirs", "排除的子文件夹名（每行一项，所有层级生效）", 3)}
+        </>}
+        {canContinue ? <label className="check"><input type="checkbox" checked={Boolean(continueFrom)}
+          onChange={(event) => setContinueFrom(event.target.checked ? settings.paper_file : null)} />
+          这是另存的新版本，续接原稿的计划、热力图和历史快照</label>
+          : !folder && settings.paper_file && <p className="hint">另存了新版本？选择新文件后勾选「续接」，再保存设置。</p>}
+        {selectedPath && selectedPath === savedPath &&
           <div className="snapshot-note" role="status">
-            <span>{trackedFile === fields.paper_file && lastSnapshot
+            <span>{trackedFile === selectedPath && lastSnapshot
               ? `最近快照 ${lastSnapshot.slice(0, 16).replace("T", " ")}。现在可以修改稿件并保存。`
               : "正在等待首次快照。若长时间未完成，请确认 Word 能打开这份稿件，再到「进度与日报」点「立即快照」。"}</span>
             <button className="text-button" type="button" onClick={onShowProgress}>查看进度与日报</button>
@@ -312,8 +348,9 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
         <label>时区<input value={fields.timezone} onChange={(event) => update("timezone", event.target.value)} /></label>
       </section>
 
+      <PhraseSettings />
       <section className="panel form-stack" aria-labelledby="delivery-heading">
-        <div className="panel-head"><div><h2 id="delivery-heading"><Radio size={19} />采集与推送</h2><p>管理 ActivityWatch 连接和日报通知。</p></div></div>
+        <div className="panel-head"><div><h2 id="delivery-heading"><Radio size={19} />采集与推送</h2><p>启动桌面端时会尝试运行 ActivityWatch，可能记录窗口标题。关闭监督不会停止采集。从托盘退出时会关闭本次启动的内置实例。</p></div></div>
         <div className="fields duo">
           <label>ActivityWatch 本机地址<input type="url" value={fields.aw_url} onChange={(event) => update("aw_url", event.target.value)} /></label>
           <label>ActivityWatch 设备名<span className="optional">选填</span><input value={fields.aw_hostname ?? ""} onChange={(event) => update("aw_hostname", event.target.value || null)} /></label>
@@ -327,6 +364,7 @@ export function SettingsEditor({ onSave, active, date, activityRevision, tracked
           })}>{pending === "webhook" ? <Spinner /> : <Radio size={16} />}发送测试通知</button></>}
       </section>
 
+      {!privacy && <Updates />}
     </fieldset>
   </div>;
 }

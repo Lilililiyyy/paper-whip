@@ -1,25 +1,55 @@
 <div align="center">
   <img src="desktop/public/paper-whip.svg" width="76" height="76" alt="">
   <h1>Paper Whip 论文小皮鞭</h1>
-  <p><strong>给 Word 论文装一个桌面进度条。写了多少字、添了几张图、还差几个表，保存后就能看到。</strong></p>
-  <p>Windows x64　·　Word .docx　·　本地日报与可选 AI 复盘　·　AGPL-3.0-only</p>
-  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.2">下载 Windows 正式版 v0.2.2</a></strong>　 /　 <a href="docs/sample.md">跟着样稿试一次</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
+  <p><strong>在 Word 或 WPS 里按下 Ctrl + S，看今天的论文进度涨了多少。</strong></p>
+  <p>Windows x64　·　单份总稿或按章写作　·　本机快照　·　无需 AI 密钥</p>
+  <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases">到 GitHub Releases 下载</a></strong>　 /　 <a href="docs/onboarding.md">第一次使用</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
 </div>
 
-![用虚构数据演示一次 Word 保存。新增 120 字、1 张图和 1 个表格后，今日进度从 0% 变为 80%。](docs/images/demo.gif)
+**v0.4.0 下载**　[MSI 安装版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.0/Paper-Whip-0.4.0-windows-x64.msi) · [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.0/Paper-Whip-0.4.0-windows-x64.zip) · [升级与校验说明](docs/release-v040.md)
 
-## 今天只写了 120 字，进度怎么有 80%？
+以下演示使用虚构稿件和活动记录。
 
-假设今天的目标是 300 字、1 张图、1 个表格。补上 120 字的分析，插入一张图和一个表，按下 `Ctrl + S`。文字目标完成 40%，图和表各完成 100%，三项平均正好是 **80%**。
-
-悬浮栏里的绿圈表示今日进度，蓝圈表示总体进度。设了目标的项目才参与计算，每项最多计 100%。它衡量的是数量目标，删掉冗余内容同样可能让论文更好。
+<table>
+  <tr><th width="40%">保存后看进度</th><th width="20%">分心时轻提醒</th><th width="40%">晒战报，找回旧稿</th></tr>
+  <tr>
+    <td><img src="docs/images/writing-demo.gif" alt="样稿保存后，今日进度从 0% 变为 80%"></td>
+    <td><img src="docs/images/coach-demo.gif" alt="悬浮栏提醒和查资料放行操作"></td>
+    <td><img src="docs/images/cards-demo.gif" alt="生成脱敏战报，查看历史版本并另存副本"></td>
+  </tr>
+</table>
 
 ## 第一次使用
 
-1. **选择 Windows 版本。** 下载 [MSI 安装包](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.2/Paper-Whip-0.2.2-windows-x64.msi)，按[安装说明](docs/msi.md)操作。也可下载 [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.2.2/Paper-Whip-0.2.2-windows-x64.zip)，[完整解压](docs/windows.md)后运行 `PaperWhip.exe`。本版安装包未签名，请先核对[发布页](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.2.2)上的 SHA-256。两种版本都需要 Git、Pandoc 和 WebView2，缺少时可用随包提供的 `Install-Dependencies.cmd` 逐项安装。
-2. **选一份稿件。** 将随包附带的 [Word 样稿](docs/example/paper-whip-demo.docx)另存为副本。在「设置 → 跟踪稿件」选择副本并保存设置。第一次快照只记录起点。等设置页显示最近快照时间，再开始修改。
-3. **在 Word 里改几行并保存。** 等几秒，再点开悬浮栏。想看完整的进度圈，可在「写作台」导入大纲，填写主题、截止日期和各项目标。[照着样稿复现 80%](docs/sample.md)。
-4. **收工前点「总结今日」。** 在「进度与日报」查看本地 Markdown 日报、章节进度和最近 91 天的写作记录。
+1. **安装或解压。** 选择 [MSI 安装版](docs/msi.md)，或将 [ZIP 解压版](docs/windows.md)完整解压后双击 `PaperWhip.exe`。v0.4.0 内置 Git、Pandoc 和 ActivityWatch。
+2. **选稿，或先试玩。** 初次引导里点「用示例稿试玩」，选一个学科模板，再确认目标和提醒语气。点「打开样稿」，就能编辑放在「文档 / 论文小皮鞭」的副本。
+3. **按 Ctrl + S。** 首次快照只记录起点。改几行保存，等几秒就能看到净增。按[样稿练习](docs/sample.md)补上 120 字、1 张图和 1 个表格，今日进度就到 80%。
+4. **专注或收工。** 在悬浮栏选 25 分钟或 300 字冲刺。收工时到「进度与日报」看热力图，生成 PNG 战报、复制组会周报或找回历史稿件。
+
+**启动时会尝试运行 ActivityWatch**，它可在本机记录应用和窗口标题。关闭监督后采集器仍可能运行。从托盘退出 Paper Whip 时会关闭本次启动的内置实例。已有的独立实例请在它自己的托盘里退出。详见[数据与隐私](PRIVACY.md)。
+
+<details>
+<summary>安全校验与常见问题</summary>
+
+安装包未签名。下载后，按实际文件名执行下列命令，将结果与发布页对应的 `.sha256` 文件比对。若电脑缺少 WebView2，可按启动提示打开微软官方下载页。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.4.0-windows-x64.msi
+```
+
+升级前请先从托盘退出，并另行备份论文和本机历史。遇到进度不刷新、WPS 云文档同步或监督采集问题，请看[常见问题](docs/faq.md)。
+
+</details>
+
+## 同一篇论文，换了文件名怎么办？
+
+在「设置 → 跟踪稿件」选择新文件，勾选「这是另存的新版本」，即可续接计划与历史。分章写作可以选择论文文件夹，排除备份子目录。要找回之前的段落，在「进度与日报 → 历史版本」选择时间和章节，另存为新副本。查看[稿件与恢复指南](docs/tracking.md)。
+
+## 为什么只写了 120 字，进度就有 80%？
+
+样稿每天的目标是 300 字、1 张图、1 个表格。文字目标完成 40%，图和表各完成 100%，三项平均正好是 **80%**。绿色进度环表示今天，蓝色表示总体。只算设了目标的项目，每项最多计 100%。
+
+录屏前点工作台或悬浮栏里的眼睛图标，确认两处都已隐藏稿件和窗口信息。战报只使用数字、日期和内置语录。自定义代号需要手动勾选。[了解冲刺、录屏、语录和战报](docs/features.md)。
 
 ## 日报怎么用 AI 总结？
 
@@ -40,11 +70,11 @@
 
 **进度与日报**并排展示 91 天写作热力图和 14 天监督活动柱图。点击热力图中的一天，可查看当日的文字和图表净变化。字数默认统计汉字和英文单词，排除目录、参考文献和致谢等区段。
 
-![虚构的公园可达性论文，展示写作热力图和监督时段的活动统计](docs/images/workspace.png)
+![进度与日报页面，展示虚构写作与监督记录](docs/images/progress-v040.png)
 
 **每日监督活动**默认显示全部记录。打开「隐藏离开时间」后，柱图和当日明细会同步更新，活动合计只包含其余分类的时长。工作台会在本机记住上次选择。开关只影响此面板，原始记录、悬浮栏和日报不变。
 
-**设置**页可通过左侧导航跳转到「活动分类」「云端模型」或「隐私设置」，滚动时仍能看到「保存设置」。活动监督默认关闭，需单独配置 [ActivityWatch](https://activitywatch.net/downloads/) 才能汇总应用时长。它和 AI 规划、云端复盘、日报推送都可以跳过。
+**设置**页可通过左侧导航跳转到「活动分类」「云端模型」或「隐私设置」，滚动时仍能看到「保存设置」。活动监督默认关闭，首次引导或悬浮栏都能打开。更新检查默认手动，可选每天检查一次。
 
 ## 更多用法
 

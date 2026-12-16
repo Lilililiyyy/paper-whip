@@ -1,6 +1,6 @@
 [package]
 name = "paper-whip-desktop"
-version = "0.2.2"
+version = "0.4.0"
 description = "Native Windows desktop shell and tray for Paper Whip"
 edition = "2021"
 license = "AGPL-3.0-only"

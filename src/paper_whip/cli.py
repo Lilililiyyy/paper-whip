@@ -14,6 +14,7 @@ from threading import Event
 import yaml
 from pydantic import ValidationError
 
+from .activity_categories import academic_categories
 from .activity import Activity
 from .config import Settings, load_settings
 from .docx_tracker import Tracker
@@ -48,7 +49,7 @@ def _init(path, args):
     if not paper_dir.is_dir():
         raise ValueError(f"论文目录不存在：{paper_dir}")
     settings = Settings(paper_dir=paper_dir, paper_file=paper_file, target_words=args.target_words,
-                        deadline=args.deadline, timezone=args.timezone)
+                        deadline=args.deadline, timezone=args.timezone, activity_categories=academic_categories("general"))
     path.parent.mkdir(parents=True, exist_ok=True)
     content = settings.model_dump(mode="json", exclude={"llm_model", "llm_base_url"})
     with path.open("x", encoding="utf-8") as stream:
@@ -159,7 +160,7 @@ def main(argv=None):
             if not path.is_file():
                 raise ValueError(f"未找到 {path}，请先运行 paper-whip init --paper-dir <论文目录>")
             config = load_settings(path)
-        if not workspace_mode and config.paper_file:
+        if not workspace_mode and config.tracked_path:
             config = document_settings(config, PlanStore(config.data_dir).read(paper_key(config)))
         activity = Activity(config)
         if args.command == "check-aw":
@@ -179,13 +180,18 @@ def main(argv=None):
         if not all(tools.values()):
             raise ValueError("请先安装 Git 和 Pandoc 并加入 PATH")
         if workspace_mode:
+            collector = None
             if getattr(args, "start_activitywatch", False):
                 from .desktop_startup import paper_whip_running, start_activitywatch
 
-                start_activitywatch(config.aw_url)
                 if paper_whip_running(config.web_port):
                     return 0
-            _run_workspace(path, config, args.command)
+                collector = start_activitywatch(config.aw_url)
+            try:
+                _run_workspace(path, config, args.command)
+            finally:
+                if collector is not None:
+                    collector.close()
             return 0
         if not config.paper_dir.is_dir():
             raise ValueError(f"论文目录不存在：{config.paper_dir}")
@@ -200,7 +206,7 @@ def main(argv=None):
             return 0
         reports = Reports(config, tracker, activity, model)
         if args.command in {"report", "web"}:
-            document = config.document_data_dir.name if config.paper_file else "legacy"
+            document = config.document_data_dir.name if config.tracked_path else "legacy"
             reports.supervision = Supervision(config.data_dir / "runtime.sqlite3", document)
         if args.command == "report":
             if args.push and not (config.webhook_kind and config.webhook_url):

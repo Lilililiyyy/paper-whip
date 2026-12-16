@@ -1,20 +1,22 @@
 # Paper Whip 论文小皮鞭 Windows 使用指南
 
-适用于 Windows 10 或 11 的 x64 电脑。MSI 和 ZIP 均已包含 Python 后端和桌面界面，无需安装开发工具。
+适用于 Windows 10 或 11 的 x64 电脑。MSI 和 ZIP 都包含 Python 后端、桌面界面、MinGit、Pandoc 和 ActivityWatch。你可以用 Word 或 WPS 编辑本地 `.docx`，无需单独安装开发工具或重新登录 Windows。
 
 本版未签名。请从可信的发布页下载，在 PowerShell 中使用 `Get-FileHash -Algorithm SHA256 -LiteralPath 文件路径` 计算校验值，与对应的 `.sha256` 文件核对。
 
 ## 第一次打开
 
 1. 使用 MSI 安装包时，按提示完成安装，从开始菜单打开 Paper Whip。使用 ZIP 时，右键选择“全部解压”，保留整个文件夹，在解压目录双击 PaperWhip.exe。
-2. 如提示缺少组件，从开始菜单选择 Install Dependencies，或在程序目录双击 Install-Dependencies.cmd。脚本会逐项询问是否通过 winget 安装 Git、Pandoc 和 WebView2。按 Y 同意安装，按 N 跳过。没有 winget 或安装失败时，按提示打开缺失组件的官方下载页。安装新组件后保存工作，退出并重新登录 Windows。
-3. 将程序目录中的 `docs/example/paper-whip-demo.docx` 复制到自己的“文档”目录。请只编辑副本，程序目录里的示例可能随升级或卸载被移除。在写作台的「设置 → 跟踪稿件」选中副本并保存设置。等到显示最近快照时间，点「查看进度与日报」确认起始字数。添加一句话并保存，等待几秒后查看悬浮栏变化。具体练习见程序目录中的 `docs/sample.md`。退出程序请使用系统托盘菜单。
+2. 如果系统缺少 Microsoft Edge WebView2 Runtime，程序会询问是否打开[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download)。安装 Evergreen Runtime 后重新打开 Paper Whip。
+3. 在首次引导选择自己的稿件或点「用示例稿试玩」，设置目标并点「完成并显示悬浮栏」。等首次快照完成后再修改几行，按下 Ctrl + S，等待几秒后查看悬浮栏变化。试玩时点「打开样稿」编辑自动复制的副本，安装目录里的原始示例可能随升级或卸载被移除。具体步骤见程序目录中的 `docs/onboarding.md` 和 `docs/sample.md`。
 
-Git 用于保存本地快照，无需 GitHub 账号。Pandoc 负责提取文本，WebView2 用于显示桌面界面。
+按章跟踪、另存新稿和恢复旧稿请看 `docs/tracking.md`。督学提醒、冲刺和战报等功能请看 `docs/features.md`。
 
-- Git 下载页 https://git-scm.com/install/windows
-- Pandoc 下载页 https://pandoc.org/installing.html
-- WebView2 Evergreen Runtime 下载页 https://developer.microsoft.com/microsoft-edge/webview2/
+## 本地工具和活动记录
+
+MinGit 保存本地快照，无需 GitHub 账号。Pandoc 负责提取文本。程序只为自身和子进程设置工具路径，不会修改系统 PATH。请保留程序目录下的 `vendor` 文件夹。
+
+**启动时会尝试运行 ActivityWatch。** 它可以在本机记录应用名称、窗口标题和空闲时段。关闭 Paper Whip 的监督开关不会停止 ActivityWatch 采集。要结束本次启动的内置采集器，请通过系统托盘菜单退出 Paper Whip。已在运行的外部 ActivityWatch 会继续运行，需在它自己的托盘菜单里退出。采集器不可用时仍可保存稿件快照和生成本地日报。详见 PRIVACY.md。
 
 ## 生成日报和 AI 复盘
 
@@ -24,14 +26,16 @@ Git 用于保存本地快照，无需 GitHub 账号。Pandoc 负责提取文本�
 
 日报末尾显示「云端辅助复盘」表示采用了模型的内容。未配置、请求失败或模型没有返回可用建议时，日报使用「本地规则复盘」。即使最后使用本地建议，已发出的模型请求仍可能产生费用。新配置默认让模型按统计数据复盘。如需分享正文增删片段，请先核对「设置 → 隐私设置」。
 
-如要查看窗口活动与空闲时长，可安装并运行 https://activitywatch.net/downloads/ 。启动器会尝试启动已安装的 ActivityWatch。它独立运行，退出 Paper Whip 或关闭监督不会停止其采集。
-
 ## 数据、更新和排查
 
 在文件资源管理器地址栏输入 `%LOCALAPPDATA%\PaperWhip`。此目录保存配置、密钥、日报和包含 Word 原稿的历史记录。不要将它上传到公开仓库或附在反馈中。日常升级前先退出程序并备份该目录。若之前启用了登录自启，移动程序文件夹前先关闭自启，在新位置运行后再开启。删除程序文件夹不会清除上述数据。
 
-若已启动却看不到窗口，从托盘菜单打开写作台或重置悬浮栏位置。若启动失败，先检查是否完整解压、Git 和 Pandoc 是否加入 PATH、本机 8765 端口是否被占用。日志位于 `%LOCALAPPDATA%\PaperWhip\.paper-whip\paper-whip.log`。反馈前请去除路径、文件名和其他私人信息。
+若已启动却看不到窗口，从托盘菜单打开写作台或重置悬浮栏位置。若启动失败，先检查是否完整解压、本机 8765 端口是否被占用。缺少内置文件时请重新安装或完整解压。日志位于 `%LOCALAPPDATA%\PaperWhip\.paper-whip\paper-whip.log`。反馈前请去除路径、文件名和其他私人信息。
 
 ## 从源码构建分发包
 
-按 README 准备开发环境，在项目根目录运行 `./scripts/package_windows.ps1`。它构建前端和原生桌面程序，使用独立的 `.tools/package-venv` 封装后端，在临时目录用合成文档验证快照和本机网页，最后将压缩包及 SHA-256 校验文件写入 `dist/`。如果已编译桌面端和前端，可传入 `-NativeExe <桌面端 exe 路径>` 复用它们。自检不会打开桌面窗口，也不会修改常用配置。
+按 README 准备开发环境，在项目根目录运行 `./scripts/package_windows.ps1`。脚本构建前端和原生桌面程序，使用独立的 `.tools/package-venv` 封装后端。如果已编译桌面端和前端，可传入 `-NativeExe <桌面端 exe 路径>` 复用它们。
+
+首次打包时，`scripts/windows_vendor.py` 会从上游下载指定版本的 Windows x64 ZIP 与许可，校验 SHA-256 后缓存到 `.tools/vendor/`。也可按该脚本中的文件名预置缓存。每次构建都会复核缓存，校验失败时请核实来源后更换。内置软件的版本、许可和源码链接见 THIRD_PARTY.md。构建机上的已安装软件、用户配置和采集记录不会作为内置工具打包。
+
+打包自检会将原有 PATH 缩减到系统目录，验证实际调用的 Git、Pandoc 均来自包内，检查采集器和样稿文件，再在临时目录用合成稿件验证快照、本地日报和本机网页。自检不会打开桌面窗口或启动采集器。通过后，ZIP 和 SHA-256 校验文件会写入 `dist/`。

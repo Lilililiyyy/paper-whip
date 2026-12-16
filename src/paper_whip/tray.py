@@ -41,7 +41,7 @@ def run_tray(config, tracker, reports, runtime, *, workspace=None):
     def can_toggle(_):
         current = current_runtime()
         return current.status()["supervision_enabled"] or bool(
-            current.config.paper_file or not current.config.single_document_only
+            current.config.tracked_path or not current.config.single_document_only
         )
 
     menu = pystray.Menu(

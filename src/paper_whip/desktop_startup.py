@@ -33,7 +33,9 @@ def paper_whip_running(port: int) -> bool:
 
 
 def _activitywatch_executable() -> Path | None:
-    roots = [PROJECT / ".tools" / "activitywatch"]
+    roots = [PROJECT / "vendor" / "activitywatch"]
+    if not FROZEN:
+        roots.append(PROJECT / ".tools" / "activitywatch")
     for name, relative in (
         ("ProgramFiles", "ActivityWatch"),
         ("ProgramFiles(x86)", "ActivityWatch"),
@@ -53,7 +55,60 @@ def _activitywatch_process_exists() -> bool:
     return b'"aw-qt.exe",' in listing.stdout.lower()
 
 
-def start_activitywatch(url: str) -> None:
+def _start_private_collector(executable: Path):
+    """Own exactly the bundled process tree, even if the launcher exits unexpectedly."""
+    import _winapi
+    from ctypes import wintypes
+    from contextlib import ExitStack
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
+            ("flags", wintypes.DWORD), ("working_set_min", ctypes.c_size_t),
+            ("working_set_max", ctypes.c_size_t), ("active_limit", wintypes.DWORD),
+            ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD),
+        ]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [("basic", BasicLimits), ("io_counters", ctypes.c_uint64 * 6),
+                    ("memory_limits", ctypes.c_size_t * 4)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.ResumeThread.argtypes = [wintypes.HANDLE]
+    kernel.ResumeThread.restype = wintypes.DWORD
+    with ExitStack() as cleanup:
+        job = kernel.CreateJobObjectW(None, None)
+        if not job:
+            raise ctypes.WinError(ctypes.get_last_error())
+        cleanup.callback(_winapi.CloseHandle, job)
+        limits = ExtendedLimits()
+        limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # Suspend until assigned. Otherwise the collector could spawn an unowned watcher.
+        process, thread, _, _ = _winapi.CreateProcess(
+            str(executable), subprocess.list2cmdline([str(executable)]), None, None, False,
+            subprocess.CREATE_NO_WINDOW | 0x4, {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+            str(executable.parent), subprocess.STARTUPINFO(),
+        )
+        try:
+            if not kernel.AssignProcessToJobObject(job, process):
+                error = ctypes.WinError(ctypes.get_last_error())
+                _winapi.TerminateProcess(process, 1)
+                raise error
+            if kernel.ResumeThread(thread) == 0xFFFFFFFF:
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            _winapi.CloseHandle(thread)
+            _winapi.CloseHandle(process)
+        return cleanup.pop_all()
+
+
+def start_activitywatch(url: str):
     if sys.platform != "win32":
         return
     if _local_status(f"{url}/api/0/info").get("version"):
@@ -78,6 +133,8 @@ def start_activitywatch(url: str) -> None:
         if executable is None:
             log.warning("未找到 ActivityWatch，请启动已安装的 ActivityWatch 后检查 %s。", url)
             return
+        if executable.parent == PROJECT / "vendor" / "activitywatch":
+            return _start_private_collector(executable)
         subprocess.Popen([executable], cwd=executable.parent, creationflags=subprocess.CREATE_NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         log.exception("启动 ActivityWatch 失败，继续打开 Paper Whip。")

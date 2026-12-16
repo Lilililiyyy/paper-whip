@@ -5,6 +5,10 @@ import { activityLegend, activityDuration as duration, control, delta, errorMess
 import type { ActivityDay, ActivityHistory, Dashboard, ProductionDay } from "./api";
 import { ChapterCounts, GoalSummary } from "./metrics";
 import { PlanEditor } from "./plan";
+import { NewDraft, SnapshotHistory } from "./history";
+import { Onboarding } from "./onboarding";
+import { WritingCards } from "./cards";
+import { PrivacyButton, usePresentation, useWriting } from "./writing";
 import { SettingsEditor } from "./settings";
 import { Brand, Feedback, Manuscript, Spinner, Status } from "./shared";
 
@@ -23,6 +27,26 @@ function tabFromHash(): Tab {
 export function Workspace() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const { dashboard, foreground, offline, refresh } = useDashboard(true);
+  const [revision, setRevision] = useState(0);
+  const controls = usePresentation(dashboard, refresh);
+  const { privacy } = controls.display;
+  const [openBadge, setOpenBadge] = useState(0);
+  const writing = useWriting(dashboard, privacy || tab === "progress");
+  useEffect(() => {
+    const showCard = (event: StorageEvent) => {
+      if (event.key === "paper-whip.show-card" && event.newValue) {
+        navigate("progress");
+        setOpenBadge(Number(event.newValue));
+      }
+    };
+    window.addEventListener("storage", showCard);
+    return () => window.removeEventListener("storage", showCard);
+  }, []);
+  function completed() {
+    setRevision(current => current + 1);
+    void refresh();
+    navigate("progress");
+  }
 
   useEffect(() => {
     const onHashChange = () => setTab(tabFromHash());
@@ -36,24 +60,40 @@ export function Workspace() {
     window.scrollTo(0, 0);
   }
 
-  return <div className="workspace-shell">
+  return <div className="workspace-shell" data-private={privacy}>
     <header className="workbench-header">
       <Brand />
-      <nav aria-label="工作区" className="workbench-nav">
+      {privacy ? <strong>我的论文 · 录屏隐私模式</strong> : <nav aria-label="工作区" className="workbench-nav">
         {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={tab === id ? "nav-current" : ""} aria-current={tab === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={19} />{label}</button>)}
-      </nav>
+      </nav>}
       <div className="workbench-file">
+        {dashboard && <PrivacyButton controls={controls} />}
+        {!privacy && <>
         <Manuscript dashboard={dashboard} onSelect={() => navigate("settings")} />
         <Status dashboard={dashboard} foreground={foreground} offline={offline} />
+        </> }
       </div>
     </header>
     <main className="workbench-main">
       {offline && <div className="workspace-offline"><Feedback text="本机服务暂时不可用，正在重连。" error /></div>}
-      <div hidden={tab !== "plan"}>{dashboard ? <PlanEditor dashboard={dashboard} onSave={() => void refresh()} onConfigure={() => navigate("settings")} /> : <div className="loading-document"><Spinner /> 正在读取稿件和计划</div>}</div>
-      <div hidden={tab !== "progress"}><ProgressView active={tab === "progress"} dashboard={dashboard} refresh={() => void refresh()} /></div>
-      <div hidden={tab !== "settings"}><SettingsEditor active={tab === "settings"} date={dashboard?.date}
+      {controls.error && <Feedback text={controls.error} error />}
+      {privacy && <div className="progress-layout">
+        <header className="page-heading"><h1 className="workbench-title">写作进度</h1><p>已隐藏稿件、窗口信息和日报内容</p></header>
+        <div className="panel progress-totals">
+          <GoalSummary production={dashboard?.production} /><GoalSummary production={dashboard?.production} overall />
+          <div className="deadline"><span>总截止日</span><strong>{dashboard?.goal.deadline ?? "待设置"}</strong></div>
+        </div>
+        {dashboard && writing.data && <WritingCards dashboard={dashboard} {...writing.data} privacy openBadge={openBadge} />}
+      </div>}
+      {dashboard && !privacy && <Onboarding dashboard={dashboard} onComplete={completed} />}
+      <div hidden={privacy || tab !== "plan"}>
+        {!privacy && tab === "plan" && <NewDraft dashboard={dashboard} onContinue={() => void refresh()} />}
+        {dashboard ? <PlanEditor key={revision} dashboard={dashboard} onSave={() => void refresh()} onConfigure={() => navigate("settings")} /> : <div className="loading-document"><Spinner /> 正在读取稿件和计划</div>}</div>
+      <div hidden={privacy || tab !== "progress"}>{!privacy && <ProgressView writing={writing} openBadge={openBadge} active={tab === "progress"} dashboard={dashboard} refresh={() => void refresh()} />}</div>
+      <div hidden={privacy || tab !== "settings" || !dashboard}><SettingsEditor key={revision} privacy={privacy || !dashboard} active={!privacy && tab === "settings"} date={dashboard?.date}
         activityRevision={dashboard?.activity_revision} onSave={() => void refresh()}
-        trackedFile={dashboard?.paper_file} lastSnapshot={dashboard?.last_snapshot} onShowProgress={() => navigate("progress")} /></div>
+        trackedFile={dashboard?.paper_file} lastSnapshot={dashboard?.last_snapshot} onShowProgress={() => navigate("progress")} />
+      </div>
     </main>
   </div>;
 }
@@ -190,7 +230,9 @@ function ActivityChart({ history, selected, onSelect, hideAfk }: {
   </>;
 }
 
-function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboard: Dashboard | null; refresh: () => void }) {
+function ProgressView({ active, dashboard, refresh, writing, openBadge }: {
+  active: boolean; dashboard: Dashboard | null; refresh: () => void; writing: ReturnType<typeof useWriting>; openBadge: number;
+}) {
   const [hideAfk, setHideAfk] = useState(readHideAfk);
   const [selected, setSelected] = useState("");
   const [html, setHtml] = useState("");
@@ -198,32 +240,19 @@ function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboa
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState({ text: "", error: false });
   const [historyDate, setHistoryDate] = useState("");
-  const [writing, setWriting] = useState<{ documentId: string | null; days: ProductionDay[] } | null>(null);
   const [activity, setActivity] = useState<ActivityHistory | null>(null);
-  const [writingError, setWritingError] = useState(false);
   const [activityError, setActivityError] = useState(false);
   const reportDates = dashboard?.reports ?? [];
   const date = reportDates.includes(selected) ? selected : reportDates[0];
   const documentId = dashboard?.document_id ?? null;
   const dashboardDate = dashboard?.date;
-  const writingDays = writing?.documentId === documentId ? writing.days : null;
+  const writingDays = writing.data?.days;
 
   function changeHideAfk(checked: boolean) {
     setHideAfk(checked);
     try { localStorage.setItem(hideAfkKey, String(checked)); }
     catch { /* Keep the switch usable when the webview blocks storage. */ }
   }
-
-  useEffect(() => {
-    if (!active || !dashboardDate) return;
-    const abort = new AbortController();
-    setWritingError(false);
-    request<{ days: ProductionDay[] }>("/api/progress/history?days=91", "GET", undefined, abort.signal).then(({ days }) => {
-      if (!abort.signal.aborted) setWriting({ documentId, days });
-    }).catch(() => { if (!abort.signal.aborted) setWritingError(true); });
-    return () => abort.abort();
-  }, [active, documentId, dashboardDate, dashboard?.last_snapshot, dashboard?.goal.target, dashboard?.goal.deadline,
-    dashboard?.production?.metrics.images.target, dashboard?.production?.metrics.tables.target]);
 
   useEffect(() => {
     if (!active || !dashboardDate) return;
@@ -292,7 +321,8 @@ function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboa
   return <div className="progress-layout">
     <header className="page-heading">
       <div><h1 className="workbench-title">进度与日报</h1><p>{dashboard?.last_snapshot ? `最近快照 ${dashboard.last_snapshot.slice(0, 16).replace("T", " ")}` : "等待第一次保存快照"}</p></div>
-      <div className="horizontal-actions"><button className="secondary" type="button" disabled={Boolean(pending)} onClick={() => void perform("snapshot")}>
+      <div className="horizontal-actions"><SnapshotHistory dashboard={dashboard} />
+        <button className="secondary" type="button" disabled={Boolean(pending)} onClick={() => void perform("snapshot")}>
         {pending === "snapshot" ? <Spinner /> : <Camera size={17} />}立即快照</button>
         <button className="primary" type="button" disabled={Boolean(pending) || summarizing || !dashboard?.paper_file} onClick={() => void perform("summary")}>
           {summarizing ? <Spinner /> : <FileText size={17} />}{summarizing ? "总结中…" : summary === "error" ? "重试总结" : "总结今日"}</button></div>
@@ -307,10 +337,11 @@ function ProgressView({ active, dashboard, refresh }: { active: boolean; dashboa
         <time>{goal?.deadline ?? "待设置"}</time>
       </div>
     </div>
+    {dashboard && writing.data && <WritingCards dashboard={dashboard} {...writing.data} privacy={false} openBadge={openBadge} />}
     <div className="progress-grid">
       <section className="panel writing-history"><div className="panel-head"><h2>写作热力图</h2><p>最近 91 天 · 文字、图片和表格的净变化</p></div>
         {writingDays ? <WritingHeatmap days={writingDays} selected={historyDate} onSelect={setHistoryDate} />
-          : <div className="empty">{writingError ? "暂时无法读取写作记录。" : "正在读取写作记录…"}</div>}
+          : <div className="empty">{!documentId ? "选择稿件后即可查看写作记录。" : writing.error ? "暂时无法读取写作记录。" : "正在读取写作记录…"}</div>}
       </section>
       <section className="panel activity-history">
         <div className="panel-head split">

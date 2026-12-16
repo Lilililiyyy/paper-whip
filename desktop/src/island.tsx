@@ -3,6 +3,7 @@ import type { MouseEvent, PointerEvent } from "react";
 import { captureStatus, control, delta, errorMessage, native, nativeEvents, number, percent, setSupervision, useDashboard } from "./api";
 import type { ProductionMetric } from "./api";
 import { ArrowUpRight, FileText, Image, Play, Square, Table2 } from "./icons";
+import { useCoach } from "./coach";
 import { Focus } from "./shared";
 import "./island-move.css";
 
@@ -86,7 +87,8 @@ export function Island() {
   const summarizing = inflight === "summary" || report === "pending";
   const summaryLabel = summarizing ? "总结中…" : report === "error" ? "重试总结" : "总结今日";
   const summaryTitle = summarizing ? "正在生成今日日报" : report === "ready" ? "今日日报已生成，点击更新" : summaryLabel;
-  const { label: activityLabel } = captureStatus(dashboard, offline, foreground);
+  const coach = useCoach(dashboard, refresh);
+  const activityLabel = coach.privacy ? (enabled ? "监督中" : "我的论文") : captureStatus(dashboard, offline, foreground).label;
 
   useLayoutEffect(() => {
     const element = activityText.current;
@@ -150,7 +152,7 @@ export function Island() {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
     };
-  }, [side, expanded]);
+  }, [side, expanded, !!coach.bubbleView]);
 
   function startPress(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return;
@@ -204,7 +206,7 @@ export function Island() {
   const deadlineLabel = remaining == null ? "尚未设置截止日期" : remaining < 0 ? `已逾期 ${Math.abs(remaining)} 日` : `距离截止日期还有 ${remaining} 日`;
   const toggleLabel = `${expanded ? "收起" : "展开"}写作看板，${statusLabel}，今日进度 ${percent(production?.today)}，总体进度 ${percent(production?.overall)}，${deadlineLabel}`;
 
-  return <main className="whip-island" ref={shell} data-side={side ?? undefined} data-expanded={expanded} onKeyDown={(event) => {
+  return <main className="whip-island" ref={shell} data-side={side ?? undefined} data-expanded={expanded || !!coach.bubbleView} data-alert={coach.warning} data-writing={enabled && (foreground ?? status?.category) === "writing"} onKeyDown={(event) => {
     if (event.key === "Escape" && expanded) {
       setExpanded(false);
       toggle.current?.focus();
@@ -222,15 +224,17 @@ export function Island() {
           <span ref={activityText} className="whip-island-live-activity" title={activityLabel}>{activityLabel}</span>
         </span>
         <span className="whip-island-rings">
-          <ProgressRing label="今日进度" value={production?.today} />
+          <ProgressRing label={coach.label ? "冲刺进度" : "今日进度"} value={coach.progress ?? production?.today} />
           <ProgressRing label="总体进度" value={production?.overall} overall />
         </span>
         <span className="whip-island-deadline" title={deadlineLabel} aria-hidden="true">
-          {remaining == null ? "—" : remaining < 0 ? `逾${Math.abs(remaining)}日` : `剩${remaining}日`}
+          {coach.label ? coach.label : remaining == null ? "—" : remaining < 0 ? `逾${Math.abs(remaining)}日` : `剩${remaining}日`}
         </span>
       </button>
 
-      <div id="island-detail" className="whip-island-detail" hidden={!expanded}>
+      <div id="island-detail" className="whip-island-detail" hidden={!expanded && !coach.bubbleView}>
+        {coach.bubbleView}
+        {expanded && <>
         <section className="whip-island-writing" aria-label="今日文字与图表进度">
           <div className="whip-island-words">
             <div className="whip-island-words-line">
@@ -244,11 +248,11 @@ export function Island() {
           <MediaProgress label="表格" unit="个" icon={Table2} metric={production?.metrics.tables} />
         </section>
 
-        <section className="whip-island-activity" aria-labelledby="island-activity-title">
+        {!coach.privacy && <section className="whip-island-activity" aria-labelledby="island-activity-title">
           <h2 id="island-activity-title">今日监督活动</h2>
           <Focus focus={dashboard?.focus} categories={dashboard?.activity_categories} />
-        </section>
-
+        </section>}
+        {coach.tools}
         <div className="whip-island-actions">
           <button type="button" disabled={enabled === undefined || (!enabled && !dashboard?.paper_file) || Boolean(inflight)}
             title={!enabled && !dashboard?.paper_file ? "请先在写作台选择稿件" : enabled ? "停止监督" : "开启监督"}
@@ -260,7 +264,8 @@ export function Island() {
           </button>
           <button type="button" title="打开写作台" onClick={() => void openWorkspace()}><ArrowUpRight size={13} />写作台</button>
         </div>
-        {notice && <p className="whip-island-notice" role="alert">{notice}</p>}
+        {notice && <p className="whip-island-notice" role="alert">{coach.privacy ? "操作未完成" : notice}</p>}
+        </>}
       </div>
     </div>
   </main>;

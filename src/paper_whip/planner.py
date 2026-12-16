@@ -169,6 +169,13 @@ def chapter_progress(plan: PaperPlan | None, sections: list[dict]) -> list[dict]
         return []
     chapters = [dict(chapter.model_dump(mode="json"), current_words=0, current_images=0, current_tables=0, matched=[])
                 for chapter in plan.chapters]
+    # The wizard can start with one goal for the entire manuscript, before an outline exists.
+    if len(plan.chapters) == 1 and plan.chapters[0].title == "全文" and not plan.chapters[0].match_terms:
+        chapters[0].update(current_words=sum(s["total"] for s in sections),
+                           current_images=sum(s.get("images", 0) for s in sections),
+                           current_tables=sum(s.get("tables", 0) for s in sections),
+                           matched=[s.get("path") or s["name"] for s in sections])
+        return chapters
     aliases = [[_heading(term) for term in [chapter.title, *chapter.match_terms]] for chapter in plan.chapters]
 
     def score(name: str, ordinal: str, terms: list[tuple[str, str]]) -> tuple[int, int]:

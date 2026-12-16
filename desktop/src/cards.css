@@ -1,0 +1,21 @@
+.writing-cards { padding-block: 15px; }
+.record-line { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; font-size: 13px; color: var(--muted); }
+.record-line b { color: var(--accent); font-size: 18px; padding: 0 2px; }
+.record-line .horizontal-actions { margin-left: auto; }
+.badge-button { background: #fff1d4; color: #80571c; padding: 6px 11px; border-radius: 5px; border: 0; }
+.week-report { padding-top: 12px; margin-top: 15px; border-top: 1px solid var(--line); }
+.week-report pre { white-space: pre-wrap; font: 14px/1.9 var(--numeric); }
+.card-dialog { width: min(820px, 95%); max-height: 94vh; border: 0; border-radius: 16px; color: var(--ink); padding: 0; }
+.card-dialog::backdrop { background: rgb(12 40 31 / 52%); }
+.card-content { display: grid; grid-template-columns: minmax(260px, 1.2fr) minmax(275px, 1fr); align-items: center; gap: 24px; padding: 22px; }
+.card-content canvas { display: block; width: 100%; max-height: 84vh; object-fit: contain; }
+.card-options { padding-right: 6px; display: grid; gap: 14px; }
+.card-options h2 { font: 700 23px var(--headline); }
+.card-kind { text-align: left; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--paper); color: var(--muted); }
+.card-kind[aria-pressed=true] { color: var(--accent); background: var(--tint); border-color: var(--green); font-weight: 650; }
+@media (max-width:640px) {
+  .card-content { grid-template-columns: 1fr; gap: 10px; padding: 15px; }
+  .card-content canvas { max-height: 36vh; }
+  .card-options { gap: 8px; }
+  .record-line { gap: 8px 14px; }
+}

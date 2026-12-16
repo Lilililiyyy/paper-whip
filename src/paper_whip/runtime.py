@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta
 from threading import Event, Lock, RLock, Thread
 from time import monotonic
 
+from .coach import Presentation, feedback, research_rule
 from .notifier import toast
 from .progress import progress
 from .supervision import CHECKPOINT_SECONDS, Supervision
@@ -33,12 +34,15 @@ class Runtime:
         self._threads = []
         self._lease = None
         self._last_alert = {}
+        self._alert_rule = None
+        self._last_phrase = ""
+        self.presentation = Presentation.load(config.data_dir)
         self._episode_category = "unknown"
         self._episode_start = None
         self._episode_alerts = set()
         self._status = {"activity_available": None, "browser_available": False, "category": "unknown", "last_poll": None, "alert": None}
-        self._document_key = config.document_data_dir.name if config.paper_file else "legacy"
-        scope = None if config.single_document_only and config.paper_file is None else self._document_key
+        self._document_key = config.document_data_dir.name if config.tracked_path else "legacy"
+        scope = None if config.single_document_only and config.tracked_path is None else self._document_key
         self.supervision = Supervision(self.database, scope)
         self.reports.supervision = self.supervision
         with closing(sqlite3.connect(self.database)) as database, database:
@@ -67,10 +71,23 @@ class Runtime:
             summary = self._summaries.get(self._now().date())
             return {
                 **self._status,
+                "presentation": self.presentation.model_dump(),
                 "supervision_enabled": self.supervision.enabled,
                 "supervision_revision": self.supervision.revision,
                 "summary_state": summary[1] if summary else None,
             }
+
+    def change_presentation(self, presentation):
+        with self._lock:
+            self.presentation = presentation
+            self._status["alert"] = None
+
+    def alert_rule(self, alert_id):
+        with self._lock:
+            alert = self._status["alert"]
+            if not alert or alert_id != alert["id"] or not self._alert_rule:
+                raise ValueError("提醒已过期，请在设置的活动分类中调整。")
+            return self._alert_rule
 
     def foreground_category(self) -> str | None:
         """Share the lightweight foreground sample across interested sockets."""
@@ -222,14 +239,14 @@ class Runtime:
                 return
 
         if notice == "word":
-            title, body = "保存论文", "连续写作已有一段时间。按 Ctrl+S 保存，然后写下下一段的一句主旨句。"
+            title = "保存论文"
+            body, phrase = feedback(config, notice, {}, previous=self._last_phrase)
         else:
             stats = self.tracker.day(measured_now.date(), include_diff=False)
             info = progress(config, measured_now.date(), stats["current"]["total"], stats["previous"]["total"])
-            gap = f"今日距目标还差 {info['shortfall']} 字。" if info["shortfall"] is not None else ""
+            body, phrase = feedback(config, notice, info, int(minutes), self._last_phrase)
             title = "回到论文" if notice == "light" else "论文写作提醒"
-            body = f"已连续分心 {int(minutes)} 分钟。{gap}回到 Word 写下一句。"
-            if notice == "strong" and self.model.enabled:
+            if notice == "strong" and self.model.enabled and not (self.presentation.privacy or self.presentation.quiet):
                 context = {"分心分钟": int(minutes), "今日净增": info["delta"], "今日字数缺口": info["shortfall"], "距截止天数": info["days_to_deadline"]}
                 if config.share_activity_titles and active.get("title"):
                     context["窗口标题"] = self.model.redact(active["title"])[:160]
@@ -251,9 +268,13 @@ class Runtime:
             delivered_at = measured_now if now is not None else self._now()
             if activity is not self.activity or revision != self.supervision.revision or self._stop.is_set():
                 return
-            self._status["alert"] = {"id": f"{delivered_at.isoformat()}-{notice}", "at": delivered_at.isoformat(),
+            self._alert_rule = research_rule(config, active) if notice != "word" else None
+            self._last_phrase = phrase
+            if self.presentation.privacy:
+                body = "按 Ctrl+S，保存这段进展。" if notice == "word" else f"已分心 {int(minutes)} 分钟。回来写一句吧。"
+            self._status["alert"] = {"can_correct": self._alert_rule is not None, "id": f"{delivered_at.isoformat()}-{notice}", "at": delivered_at.isoformat(),
                                      "severity": notice, "title": title, "message": body}
-            if config.toast_enabled:
+            if config.toast_enabled and not self.presentation.quiet:
                 self.notify(title, body)
             if notice == "strong":
                 self._episode_alerts.add("light")

@@ -5,6 +5,7 @@ import "./style.css";
 import "./workbench.css";
 import "./progress.css";
 import "./settings.css";
+import "./coach.css";
 
 const island = location.pathname.replace(/\/$/, "").endsWith("/island");
 if (island) document.documentElement.dataset.surface = "island";

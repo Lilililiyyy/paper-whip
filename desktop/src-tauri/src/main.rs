@@ -12,6 +12,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
+mod files;
 mod placement;
 use placement::{IslandPlacement, IslandSide};
 
@@ -247,6 +248,10 @@ fn main() {
                     .remote(local_backend)
                     .window(WORKSPACE)
                     .permission("allow-pick-docx")
+                    .permission("allow-pick-folder")
+                    .permission("allow-save-docx")
+                    .permission("allow-save-export")
+                    .permission("allow-show-island")
                     .permission("allow-open-reports")
                     .permission("allow-open-activity"),
             )?;
@@ -302,6 +307,10 @@ fn main() {
             show_workspace,
             hide_island,
             pick_docx,
+            files::pick_folder,
+            files::save_docx,
+            files::save_export,
+            files::show_island,
             open_reports,
             open_activity
         ])

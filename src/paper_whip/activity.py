@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta, timezone
 from itertools import groupby
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import PureWindowsPath
 import re
 from socket import gethostname
 from typing import Any
@@ -19,6 +19,7 @@ import httpx
 
 from .activity_categories import BROWSER_APPS, MESSAGE_APPS, SYSTEM_CATEGORIES, category_id
 from .activity_rules import ActivityRule, RESEARCH_PATTERNS, SLACK_PATTERNS, app_key as _app_name, domain_key
+from .docx_tracker import Tracker
 
 
 WATCHERS = {"currentwindow": "window", "afkstatus": "afk", "web.tab.current": "web"}
@@ -447,13 +448,13 @@ class Activity:
         if getattr(self.config, "single_document_only", False):
             return set()
         names = set()
-        data_dir = getattr(self.config, "data_dir", None)
-        for root, dirs, files in os.walk(self.config.paper_dir):
-            dirs[:] = [name for name in dirs if not name.startswith(".") and Path(root, name) != data_dir]
-            for filename in files:
-                path = Path(filename)
-                if path.suffix.casefold() == ".docx" and not filename.startswith("~$"):
-                    names.update((filename.casefold(), path.stem.casefold()))
+        try:
+            for path in Tracker(self.config)._files():
+                if path.suffix.casefold() == ".docx":
+                    names.update((path.name.casefold(), path.stem.casefold()))
+        except OSError:
+            # A disconnected drive needn't prevent classification of other windows.
+            pass
         return names
 
     @staticmethod
@@ -479,10 +480,17 @@ class Activity:
         word = _matches_app(self.writing_apps, app)
         if word:
             document = re.sub(
-                r"\s+[-–—|·]\s+(?:microsoft\s+)?(?:word|wps(?: office| 文字)?)$", "", title.casefold(),
-            ).lstrip("* ")
-            without_status = re.sub(r"\s*[\[(（【][^\])）】]*[\])）】]\s*$", "", document)
-            if document in names or without_status in names:
+                r"\s*[-–—|·]\s*(?:microsoft\s+word|word|wps(?:\s*office)?(?:\s*文字)?)$", "", title.casefold().strip(),
+            ).strip("* ")
+            # Strip known cloud/sync decorations only. Matching a substring would count
+            # “论文_旧版.docx” as writing whenever “论文.docx” was selected.
+            caption = re.sub(r"^(?:[\[(（【](?:云文档|只读|共享|协作)[\])）】]\s*)+", "", document).strip("* ")
+            caption = re.sub(r"\s+[-–—|·]\s+(?:已保存|保存中|云文档|只读)$", "", caption)
+            without_status = re.sub(
+                r"(?:\s*[\[(（【](?:兼容模式|只读|云文档|受保护的视图|已保存|保存中|共享|协作|"
+                r"read-only|compatibility mode|protected view)[\])）】])+$", "", caption,
+            ).strip("* ")
+            if document in names or caption in names or without_status in names:
                 return "writing", None
         app_key = _app_name(app)
         title_key, domain = title.casefold(), domain_key(browser_host)

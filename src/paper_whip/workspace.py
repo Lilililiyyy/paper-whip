@@ -7,23 +7,28 @@ from pathlib import Path
 from threading import RLock
 from urllib.parse import urlsplit
 from uuid import uuid4
+from zipfile import BadZipFile, ZipFile
 
 import yaml
 from dotenv import dotenv_values, set_key
 
 from .activity import Activity
-from .activity_categories import ActivityCategory, category_id, parse_categories
+from .activity_categories import (
+    ACADEMIC_PRESETS, DEFAULT_CATEGORIES, ActivityCategory, academic_categories, category_id, parse_categories,
+)
 from .activity_rules import ActivityRule, app_key
-from .config import Settings
+from .config import Settings, document_workspace
 from .docx_tracker import Tracker
 from .llm import LanguageModel
 from .notifier import push_report
+from .onboarding import SAMPLE, OnboardingRequest, initial_plan, manuscript_source, unchanged_demo
 from .planner import PaperPlan, PlanStore
 from .report import Reports
 from .runtime import Runtime
 
 
 SETTINGS_KEYS = {
+    "paper_dir", "directory_mode", "excluded_dirs",
     "paper_file", "timezone", "target_words", "target_images", "target_tables", "deadline", "aw_url", "aw_hostname", "excludes",
     "activity_rules", "writing_apps", "message_apps", "research_patterns", "slack_patterns", "message_grace_minutes",
     "backfill_days", "light_minutes", "strong_minutes",
@@ -48,12 +53,12 @@ def _model_origin(address: str) -> tuple[str, str | None, int]:
 
 
 def paper_key(settings: Settings) -> str:
-    return settings.document_data_dir.name if settings.paper_file else "no-document"
+    return settings.document_data_dir.name if settings.tracked_path else "no-document"
 
 
 def document_settings(settings: Settings, plan: PaperPlan | None) -> Settings:
     changes = {}
-    if settings.paper_file or settings.single_document_only:
+    if settings.tracked_path or settings.single_document_only:
         changes["reports_dir"] = settings.reports_dir / paper_key(settings)
     if plan is not None:
         changes.update(target_words=plan.target_words, target_images=plan.target_images,
@@ -87,17 +92,18 @@ def _write(path: Path, data: bytes) -> None:
 class Workspace:
     def __init__(self, config_path: Path, config: Settings):
         self.path = config_path
-        self.base = config.model_copy(update={"single_document_only": True})
+        self.base = config.model_copy(update={"single_document_only": not config.directory_mode})
         self.plans = PlanStore(config.data_dir)
         self.lock = RLock()
         self.revision = 0
         self.running = False
         self.focus_cache = (None, {})
         self._rule_undo: tuple[str, list[ActivityRule]] | None = None
+        self._onboarding_demo: Path | None = None
         self.services = self._build(self.base)
 
     def _build(self, base: Settings) -> Services:
-        plan = self.plans.read(paper_key(base)) if base.paper_file else None
+        plan = self.plans.read(paper_key(base)) if base.tracked_path else None
         config = document_settings(base, plan)
         tracker = Tracker(config)
         activity = Activity(config)
@@ -122,11 +128,15 @@ class Workspace:
     def public_settings(self) -> dict:
         with self.lock:
             value = self.base.model_dump(mode="json", include=SETTINGS_KEYS)
+            if not self.base.directory_mode:
+                value["paper_dir"] = None
             value.update(llm_key_configured=bool(self.base.llm_api_key and self.base.llm_api_key.get_secret_value()),
                          webhook_configured=bool(self.base.webhook_url and self.base.webhook_url.get_secret_value()))
             return value
 
     def candidate(self, patch: dict) -> Settings:
+        patch = patch.copy()
+        continue_from = patch.pop("continue_from", None)
         if set(patch) - (SETTINGS_KEYS | {"activity_categories"}):
             raise ValueError("提交中包含无法在界面修改的配置项")
         with self.lock:
@@ -134,13 +144,39 @@ class Workspace:
         values = current.model_dump()
         values.update(llm_api_key=current.llm_api_key, webhook_url=current.webhook_url)
         values.update(patch)
+        # Do not implicitly start tracking siblings in a previously selected file's parent.
+        if values["directory_mode"]:
+            if "paper_dir" in patch or not current.directory_mode:
+                folder = patch.get("paper_dir")
+                if not isinstance(folder, str) or not folder.strip():
+                    raise ValueError("请选择存放论文章节的文件夹")
+                try:
+                    selected = Path(folder.strip().strip('"')).expanduser()
+                    if not selected.is_absolute():
+                        raise ValueError("请填写论文文件夹的完整路径")
+                    selected = selected.resolve(strict=True)
+                    if selected.parent == selected:
+                        raise ValueError("请选择具体的论文文件夹，避免跟踪整个磁盘")
+                    with os.scandir(selected):
+                        values["paper_dir"] = selected
+                except OSError:
+                    raise ValueError("所选论文文件夹不存在或没有读取权限") from None
+            values["paper_file"] = patch.get("paper_file")
+        else:
+            if patch.get("paper_dir"):
+                raise ValueError("请先选择论文文件夹模式")
+            values["paper_dir"] = current.paper_dir
+            values["single_document_only"] = True
         if values.get("llm_api_key") == "":
             values["llm_api_key"] = None
         if values.get("webhook_url") == "":
             values["webhook_url"] = None
         if values.get("paper_file"):
-            path = Path(values["paper_file"]).expanduser()
-            values["paper_file"] = (self.path.parent / path).resolve()
+            if not isinstance(values["paper_file"], (str, Path)):
+                raise ValueError("请选择有效的稿件路径")
+            value = values["paper_file"]
+            path = Path(value.strip().strip('"') if isinstance(value, str) else value).expanduser()
+            values["paper_file"] = self.path.parent / path
         config = Settings.model_validate(values)
         if "llm_base_url" in patch:
             origin = _model_origin(config.llm_base_url)
@@ -152,6 +188,22 @@ class Workspace:
                 raise ValueError("活动规则只能归入现有的可选分类")
         if config.paper_file != current.paper_file and config.paper_file and not config.paper_file.is_file():
             raise ValueError("所选 Word 文档不存在")
+        if continue_from is not None:
+            if current.paper_file is None or continue_from != str(current.paper_file):
+                raise PlanDocumentChanged("原稿已切换，请刷新后再续接。")
+            if config.paper_file is None or config.paper_file == current.paper_file:
+                raise ValueError("请选择另存后的新稿件")
+            key = paper_key(current)
+            if paper_key(config) != key:
+                target = document_workspace(config.data_dir, config.paper_file)
+                if target.name in current.document_links or target.exists() or self.plans.read(target.name):
+                    raise ValueError("新稿已有独立记录。请取消续接，直接切换到这份稿件。")
+                try:
+                    with ZipFile(config.paper_file) as package:
+                        package.getinfo("word/document.xml")
+                except (OSError, KeyError, BadZipFile):
+                    raise ValueError("新稿暂时无法读取，请等 Word 或 WPS 保存完成后重试。") from None
+                config.document_links[target.name] = key
         return config
 
     def _env_update(self, changes: dict, previous: bytes | None) -> bytes:
@@ -170,13 +222,64 @@ class Workspace:
         finally:
             path.unlink(missing_ok=True)
 
-    def save_settings(self, patch: dict) -> dict:
+    def onboarding_options(self) -> dict:
+        with self.lock:
+            custom = bool(self.base.activity_rules) or self.base.activity_categories not in (
+                DEFAULT_CATEGORIES, academic_categories("general"),
+            )
+            return {
+                "revision": self.revision, "demo_available": SAMPLE.is_file(),
+                "persona": self.base.persona if self.path.exists() else "温和鼓励",
+                "presets": [] if custom else [
+                    {"id": key, "name": name, "examples": examples}
+                    for key, (name, examples) in ACADEMIC_PRESETS.items()
+                ],
+            }
+
+    def finish_onboarding(self, payload: OnboardingRequest) -> dict:
+        with self.lock:
+            if self.base.tracked_path or self.revision != payload.revision:
+                raise PlanDocumentChanged("稿件或设置已经改变。请重新打开引导。")
+            if payload.deadline < datetime.now(self.base.tz).date():
+                raise ValueError("请选择今天或将来的截止日。")
+            categories = academic_categories(payload.preset) if self.onboarding_options()["presets"] else None
+            try:
+                with manuscript_source(payload) as path:
+                    patch = {"paper_file": path, "persona": payload.persona}
+                    candidate = self.candidate(patch)
+                    plan, warnings = None, []
+                    if self.plans.read(paper_key(candidate)) is None:
+                        plan, warnings = initial_plan(candidate.paper_file, payload)
+                    else:
+                        warnings.append("这份稿件已有计划，已保留原来的章节和目标。")
+                    self.save_settings(patch, _onboarding_categories=categories, _onboarding_plan=plan)
+            except OSError:
+                raise ValueError("未能读写引导文件。请检查文档是否已保存到本机、目录是否可写。") from None
+            self._onboarding_demo = self.base.paper_file if payload.demo else None
+            return {"paper_file": str(self.base.paper_file), "document_id": paper_key(self.base),
+                    "demo": payload.demo, "warnings": warnings}
+
+    def open_onboarding_demo(self) -> dict:
+        with self.lock:
+            path = self._onboarding_demo
+            if not path or self.base.paper_file != path or not unchanged_demo(path):
+                raise ValueError("示例稿已更改或切换。请通过 Word / WPS 打开正在跟踪的文档。")
+            try:
+                os.startfile(path)
+            except (AttributeError, OSError):
+                raise ValueError("请在 Word 或 WPS 中手动打开下方路径的示例副本。") from None
+            return {"ok": True}
+
+    def save_settings(self, patch: dict, *, _onboarding_categories: tuple[ActivityCategory, ...] | None = None,
+                      _onboarding_plan: PaperPlan | None = None) -> dict:
         with self.lock:
             # Acknowledge this change only. Never persist or return the confirmation.
             patch = patch.copy()
             confirmed = patch.pop("confirm_diff", False)
             if "activity_categories" in patch:
                 raise ValueError("请在活动分类管理中修改分类")
+            if _onboarding_categories is not None:
+                patch["activity_categories"] = _onboarding_categories
             if patch and patch.keys() <= ACTIVITY_RULE_KEYS:
                 self._commit_activity_rules(self.candidate(patch))
                 return self.public_settings()
@@ -188,6 +291,16 @@ class Workspace:
             if self.base.privacy_mode != "diff" and candidate.privacy_mode == "diff" and confirmed is not True:
                 raise ValueError("请在隐私设置中确认允许向已配置的服务发送论文摘录")
             next_services = self._build(candidate)
+            if _onboarding_plan is not None:
+                if next_services.plan is not None:
+                    raise PlanDocumentChanged("这份稿件已有计划。请重新打开引导。")
+                # Finish the baseline before exposing the demo or inviting the first edit.
+                next_services.tracker.scan()
+                if not next_services.tracker.last_document_snapshot():
+                    raise ValueError("暂未读到稿件。请确认是未加密的本地 .docx，保存完成后重试。")
+                config = document_settings(candidate, _onboarding_plan)
+                next_services.config = next_services.runtime.config = next_services.reports.config = config
+                next_services.plan = _onboarding_plan
             env_path = self.path.with_name(".env")
             old_config = self.path.read_bytes() if self.path.exists() else None
             old_env = env_path.read_bytes() if env_path.exists() else None
@@ -211,6 +324,13 @@ class Workspace:
                     _write(env_path, env_bytes)
                 if was_running:
                     next_services.runtime.start()
+                if _onboarding_plan is not None:
+                    try:
+                        self.plans.save(paper_key(candidate), _onboarding_plan)
+                    except Exception:
+                        if was_running:
+                            next_services.runtime.stop()
+                        raise
             except Exception:
                 for path, old in ((self.path, old_config), (env_path, old_env)):
                     if path == env_path and env_bytes is None:
@@ -360,7 +480,7 @@ class Workspace:
 
     def save_plan(self, plan: PaperPlan, document_id: str | None) -> PaperPlan:
         with self.lock:
-            if self.base.paper_file is None:
+            if self.base.tracked_path is None:
                 raise ValueError("先选择要追踪的 Word 文档")
             key = paper_key(self.base)
             if document_id != key:

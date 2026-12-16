@@ -17,23 +17,25 @@ import tarfile
 import tempfile
 import zipfile
 
+import windows_vendor
+
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist"
-WORK = ROOT / ".tools/windows-package"
 
 
 def freeze(stage: Path) -> Path:
     if sys.platform != "win32" or platform.machine().lower() != "amd64" or sys.maxsize < 2**32:
         raise RuntimeError("Build on Windows x64 with 64-bit Python.")
+    work = stage / "build"
     command = [
         sys.executable, "-B", "-m", "PyInstaller", "--onedir", "--windowed", "--noupx",
         "--name", "PaperWhip", "--icon", ROOT / "desktop/src-tauri/icons/icon.ico",
-        "--paths", ROOT / "src", "--distpath", stage, "--workpath", WORK, "--specpath", WORK,
+        "--paths", ROOT / "src", "--distpath", stage, "--workpath", work, "--specpath", work,
         "--collect-data", "docx", "--collect-data", "tzdata", "--collect-submodules", "uvicorn",
         "--hidden-import", "anyio._backends._asyncio", ROOT / "scripts/windows_launcher.py",
     ]
-    env = {**os.environ, "PYINSTALLER_CONFIG_DIR": str(WORK), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PYINSTALLER_CONFIG_DIR": str(work), "PYTHONDONTWRITEBYTECODE": "1"}
     subprocess.run(command, cwd=ROOT, check=True, env=env)
     return stage / "PaperWhip"
 
@@ -139,18 +141,19 @@ def assemble(bundle: Path, native_exe: Path) -> None:
                      "Chart.js-LICENSE.md", "kurkle-color-LICENSE.md"):
         copy_file(ROOT / "src/paper_whip/static" / filename, bundle / "_internal/paper_whip/static" / filename)
     copy_file(ROOT / "scripts/register_autostart.ps1", bundle / "scripts/register_autostart.ps1")
-    for filename in ("docs/sample.md", "docs/example/paper-whip-demo.docx"):
+    for filename in ("docs/onboarding.md", "docs/tracking.md", "docs/features.md",
+                     "docs/sample.md", "docs/example/paper-whip-demo.docx"):
         copy_file(ROOT / filename, bundle / filename)
-    for source, destination in (("scripts/Install-Dependencies.cmd", "Install-Dependencies.cmd"),
-                                ("docs/windows.md", "Windows.txt")):
-        text = (ROOT / source).read_text(encoding="utf-8")
-        (bundle / destination).write_text(text, encoding="utf-8", newline="\r\n")
+    guide = (ROOT / "docs/windows.md").read_text(encoding="utf-8")
+    (bundle / "Windows.txt").write_text(guide, encoding="utf-8", newline="\r\n")
     copy_notices(bundle)
+    windows_vendor.install(bundle)
 
 
 def verify(bundle: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="paper-whip-test-") as folder:
-        run = subprocess.run([bundle / "PaperWhip.exe", "--self-test"], cwd=folder, timeout=120)
+        env = {**os.environ, "PATH": str(Path(os.environ["SystemRoot"]) / "System32")}
+        run = subprocess.run([bundle / "PaperWhip.exe", "--self-test"], cwd=folder, env=env, timeout=120)
         if run.returncode:
             log = Path(folder) / "self-test-error.log"
             raise RuntimeError(log.read_text(encoding="utf-8") if log.exists() else f"Exit code {run.returncode}")
@@ -160,16 +163,20 @@ def archive(bundle: Path) -> None:
     version = json.loads((ROOT / "desktop/package.json").read_text(encoding="utf-8"))["version"]
     OUTPUT.mkdir(exist_ok=True)
     target = OUTPUT / f"Paper-Whip-{version}-windows-x64.zip"
-    pending = target.with_suffix(".zip.tmp")
-    with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as package:
+    # Compress and check the complete bundle locally, even when dist/ is a network drive.
+    staged = bundle.parent / target.name
+    with zipfile.ZipFile(staged, "w", zipfile.ZIP_DEFLATED) as package:
         for file in sorted(bundle.rglob("*")):
             if file.is_file():
                 package.write(file, Path("Paper-Whip") / file.relative_to(bundle))
-    with zipfile.ZipFile(pending) as package:
+    with zipfile.ZipFile(staged) as package:
         corrupt = package.testzip()
         if corrupt:
             raise RuntimeError(f"Corrupt archive member: {corrupt}")
-    digest = hashlib.sha256(pending.read_bytes()).hexdigest()
+    digest = windows_vendor.sha256(staged)
+    pending = target.with_suffix(".zip.tmp")
+    shutil.copyfile(staged, pending)
+    windows_vendor.check_digest(pending, digest)
     pending.replace(target)
     target.with_suffix(".zip.sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
     print(f"Smoke test passed. {target}\nSHA256 {digest}")

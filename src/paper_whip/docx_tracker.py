@@ -15,6 +15,7 @@ import threading
 import time
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -26,7 +27,7 @@ from lxml.etree import XMLSyntaxError
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from .config import document_workspace
+from .config import document_workspace, is_manuscript
 
 LOGGER = logging.getLogger(__name__)
 COUNTERS = ("chinese", "english", "total", "tables", "images", "equations")
@@ -250,8 +251,12 @@ class Tracker:
         selected = getattr(config, "paper_file", None)
         self.paper_file = selected.resolve() if selected is not None else None
         self.paper_dir = self.paper_file.parent if self.paper_file is not None else config.paper_dir.resolve()
+        self.directory_mode = getattr(config, "directory_mode", False)
         self.inactive = getattr(config, "single_document_only", False) and self.paper_file is None
-        self.data_dir = document_workspace(config.data_dir.resolve(), self.paper_file)
+        self.data_root = config.data_dir.resolve()
+        self.data_dir = (config.document_data_dir.resolve() if hasattr(config, "document_data_dir")
+                         else document_workspace(self.data_root, self.paper_file))
+        self.skip_dirs = SKIP_DIRS.union(name.casefold() for name in config.excluded_dirs) if self.directory_mode else SKIP_DIRS
         self.repo = self.data_dir / "git_history"
         self.staging = self.data_dir / "staging"
         self.tz = config.tz
@@ -259,6 +264,8 @@ class Tracker:
         self.exclusions = {_heading_name(item) for item in config.excludes if item.strip()}
         self.asset_extensions = {"." + ext.lower().lstrip(".") for ext in config.asset_extensions} - {".docx"}
         self._same_content = {}
+        self._missing_since: dict[str, float] = {}
+        self._retry = False
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._observer = None
@@ -271,15 +278,20 @@ class Tracker:
             return not is_directory and path == self.paper_file
         if not path.is_relative_to(self.paper_dir):
             return False
-        if self.data_dir != self.paper_dir and self.data_dir.is_relative_to(self.paper_dir) and path.is_relative_to(self.data_dir):
+        if self.data_root != self.paper_dir and self.data_root.is_relative_to(self.paper_dir) and path.is_relative_to(self.data_root):
             return False
         if path.is_relative_to(self.repo) or path.is_relative_to(self.staging):
             return False
-        if SKIP_DIRS.intersection(part.lower() for part in path.relative_to(self.paper_dir).parts):
+        parts = path.relative_to(self.paper_dir).parts
+        if self.directory_mode and any(part.startswith(".") for part in parts):
+            return False
+        if self.skip_dirs.intersection(part.casefold() for part in parts):
             return False
         if is_directory:
             return True
-        return not path.name.startswith("~$") and path.suffix.lower() in self.asset_extensions | {".docx"}
+        if self.directory_mode or path.suffix.lower() == ".docx":
+            return is_manuscript(path)
+        return not path.name.startswith("~$") and path.suffix.lower() in self.asset_extensions
 
     def _files(self):
         if self.paper_file is not None:
@@ -298,7 +310,7 @@ class Tracker:
                 name for name in dirs
                 if self._watched(parent / name, True)
                 and not (parent / name).is_symlink()
-                and (parent / name).resolve().is_relative_to(self.paper_dir)
+                and (parent / name).resolve() == parent / name
             )
             for name in sorted(names):
                 path = parent / name
@@ -326,6 +338,86 @@ class Tracker:
             return {"files": {}, "assets": {}, "last_document_snapshot": None}
         return json.loads(self._git("show", f"{oid}:{MANIFEST}"))
 
+    def _check_snapshot(self, oid: str) -> None:
+        # Never send user-provided Git revision expressions, refs or object paths to Git.
+        if not any(entry == oid for _, entry in self._commits()):
+            raise ValueError("找不到当前稿件的这份快照，请刷新后重试")
+
+    def snapshots(self, before: str | None = None, limit: int = 20) -> dict:
+        commits = self._commits()
+        end = len(commits)
+        if before is not None:
+            end = next((i for i, (_, oid) in enumerate(commits) if oid == before), -1)
+            if end == -1:
+                raise ValueError("历史版本已变化，请重新打开")
+        start = max(0, end - limit)
+        if start == end:
+            return {"snapshots": [], "before": None}
+        # Fetch an entire page and the preceding baseline in one Git process.
+        entries = commits[max(0, start - 1):end]
+        requests = "".join(f"{oid}:{MANIFEST}\n" for _, oid in entries)
+        stream = BytesIO(self._git("cat-file", "--batch", input=requests.encode("ascii")))
+        with closing(sqlite3.connect(self.data_dir / "tracker.sqlite3")) as database:
+            exists = database.execute("SELECT 1 FROM sqlite_master WHERE name='snapshot_notes'").fetchone()
+            notes = dict(database.execute("SELECT oid, note FROM snapshot_notes")) if exists else {}
+        results = []
+        previous = None
+        for index, (stamp, oid) in enumerate(entries):
+            header = stream.readline().split()
+            if len(header) != 3 or header[1] != b"blob":
+                raise RuntimeError("历史清单不完整，暂时无法读取")
+            manifest = json.loads(stream.read(int(header[2])))
+            stream.read(1)  # Git appends a newline after each binary payload.
+            current = _summary(manifest)
+            if index or start == 0:
+                delta = {name: current[name] - (previous or current)[name] for name in ("total", "images", "tables")}
+                results.append({
+                    "oid": oid, "at": datetime.fromtimestamp(stamp, self.tz).isoformat(),
+                    "files": sorted(manifest["files"]), "note": notes.get(oid, ""),
+                    "words": delta["total"], "images": delta["images"], "tables": delta["tables"],
+                    "baseline": previous is None,
+                })
+            previous = current
+        results.reverse()
+        return {"snapshots": results, "before": results[-1]["oid"] if start else None}
+
+    def note_snapshot(self, oid: str, note: str) -> None:
+        self._check_snapshot(oid)
+        with closing(sqlite3.connect(self.data_dir / "tracker.sqlite3", timeout=30)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS snapshot_notes (oid TEXT PRIMARY KEY, note TEXT NOT NULL)")
+            if note:
+                db.execute("INSERT OR REPLACE INTO snapshot_notes VALUES (?, ?)", (oid, note))
+            else:
+                db.execute("DELETE FROM snapshot_notes WHERE oid = ?", (oid,))
+
+    def export_snapshot(self, oid: str, target: Path, filename: str | None = None) -> None:
+        self._check_snapshot(oid)
+        files = self._manifest(oid)["files"]
+        if filename is None and len(files) == 1:
+            filename = next(iter(files))
+        if filename not in files or not is_manuscript(Path(filename)):
+            raise ValueError("请从这个版本中选择要恢复的稿件")
+        if (not target.is_absolute() or not is_manuscript(target) or ":" in target.name
+                or "\x00" in str(target) or target.is_reserved() or str(target).startswith(("\\\\.\\", "\\\\?\\"))):
+            raise ValueError("请指定完整的新文件路径，以 .docx 结尾")
+        try:
+            if target.is_symlink() or target.exists():
+                raise FileExistsError
+            parent = target.parent.resolve(strict=True)
+            target = parent / target.name
+            if target == self.paper_file or target.is_relative_to(self.data_root):
+                raise ValueError("不能导出到当前原稿路径或程序数据目录")
+            if self.directory_mode and (target.is_relative_to(self.paper_dir)
+                                        or (self.paper_dir.is_dir() and any(self.paper_dir.samefile(part) for part in target.parents))):
+                raise ValueError("请保存到论文文件夹以外，避免重复统计")
+            payload = self._git("cat-file", "blob", f"{oid}:source/{filename}")
+            with target.open("xb") as output:
+                output.write(payload)
+        except FileExistsError:
+            raise ValueError("同名文件已存在，请另取文件名。历史版本不会覆盖任何文件。") from None
+        except OSError:
+            raise ValueError("副本保存失败，请确认目标目录存在且可写。") from None
+
     def _stage_document(self, source: Path, name: str, staging: Path):
         raw = staging / "source.docx"
         filtered = staging / "filtered.docx"
@@ -346,7 +438,7 @@ class Tracker:
                     str(filtered if omitted else raw),
                 ])
                 return signature, raw, markdown, stats
-            except (OSError, BadZipFile, PackageNotFoundError, XMLSyntaxError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            except (OSError, KeyError, BadZipFile, PackageNotFoundError, XMLSyntaxError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 if attempt == 2:
                     LOGGER.warning("暂未读取 %s (%s)", name, exc)
                     return None
@@ -397,6 +489,7 @@ class Tracker:
         parent = self._head()
         old = self._manifest(parent)
         files, assets, changes = {}, {}, {}
+        self._retry = False
         analysis_key = sorted(self.exclusions)
         for path in self._files():
             name = path.relative_to(self.paper_dir).as_posix()
@@ -406,6 +499,7 @@ class Tracker:
             try:
                 signature = _fingerprint(path)
             except OSError:
+                self._retry = True
                 if before is not None:
                     current[name] = before
                 continue
@@ -419,6 +513,7 @@ class Tracker:
                 continue
             prepared = self._stage_document(path, name, staging)
             if prepared is None:
+                self._retry = True
                 if before is not None:
                     files[name] = before
                 continue
@@ -434,7 +529,18 @@ class Tracker:
         if self.paper_file is not None and not changes:
             # Word may briefly move the selected file or make it unreadable while saving.
             return 0
-        for name in old["files"].keys() - files.keys():
+        removed = old["files"].keys() - files.keys()
+        if self.directory_mode:
+            if not parent and not files:
+                return 0  # Wait for the first readable chapter before establishing a baseline.
+            # WPS and cloud-sync tools sometimes rename a file out of the tree temporarily.
+            # Defer the whole snapshot so a folder rename can't count both old and new chapters.
+            now = time.monotonic()
+            self._missing_since = {name: self._missing_since.get(name, now) for name in removed}
+            if self._observer and any(now - since < 5 for since in self._missing_since.values()):
+                self._retry = True
+                return 0
+        for name in removed:
             changes[f"source/{name}"] = None
             changes[f"markdown/{name}/content.md"] = None
             self._same_content.pop(name, None)
@@ -462,18 +568,30 @@ class Tracker:
         (before, previous), (after, current) = manifests[previous_oid], manifests[current_oid]
         old_files, new_files = before["files"], after["files"]
         old_assets, new_assets = before["assets"], after["assets"]
+        previous_name = next(iter(old_files), None)
+        current_name = next(iter(new_files), None)
+        continued = (self.paper_file is not None and len(old_files) == len(new_files) == 1
+                     and previous_name != current_name)
+        if continued:
+            # Reports compare sections by document name. Keep Save As from turning every
+            # unchanged section into a deletion and an addition. Cached history stays immutable.
+            previous = {**previous, "sections": [dict(item, document=current_name) for item in previous["sections"]]}
         diff = ""
         if include_diff and current_oid != previous_oid:
+            compare = [previous_oid, current_oid, "--", "markdown/"]
+            if continued:
+                compare = [f"{previous_oid}:markdown/{previous_name}/content.md",
+                           f"{current_oid}:markdown/{current_name}/content.md"]
             diff = self._git(
                 "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
-                "--unified=0", previous_oid, current_oid, "--", "markdown/",
+                "--unified=0", *compare,
             ).decode("utf-8", errors="replace")
         return {
             "date": day.isoformat(),
             "current": current,
             "previous": previous,
             "diff": diff,
-            "files_changed": sorted(
+            "files_changed": [current_name] if continued else sorted(
                 name for name in old_files.keys() | new_files.keys()
                 if old_files.get(name, {}).get("oid") != new_files.get(name, {}).get("oid")
             ),
@@ -509,39 +627,48 @@ class Tracker:
     def _watch(self):
         # Capture the selected draft before the user's first edit. Only subsequent
         # filesystem notifications need to wait for Word to finish saving.
-        initial = self.paper_file is not None
+        initial = self.paper_file is not None or self.directory_mode
+        retry_delay = None
         while not self._stop.is_set():
-            self._wake.wait()
+            notified = self._wake.wait(retry_delay if self._observer else 30)
             self._wake.clear()
-            if not initial:
+            if not initial and notified:
                 while not self._stop.is_set() and self._wake.wait(self.debounce_seconds):
                     self._wake.clear()
             initial = False
             if not self._stop.is_set():
                 try:
                     self.scan()
+                    retry_delay = (5 if notified else min((retry_delay or 5) * 2, 60)) if self._retry else None
                 except Exception:
                     LOGGER.exception("保存论文快照失败")
+                    retry_delay = 30
 
     def start(self):
         """Start file watching and enqueue the initial scan."""
-        if self.inactive or self._observer is not None:
+        if self.inactive or self._worker is not None:
             return
         self._stop.clear()
         observer = Observer()
         observer.schedule(_Changes(self), str(self.paper_dir), recursive=self.paper_file is None)
-        observer.start()
-        self._observer = observer
+        try:
+            observer.start()
+            self._observer = observer
+        except OSError:
+            # A removed folder or offline sync drive must not block opening the recovery UI.
+            observer.stop()
+            LOGGER.warning("无法监听论文目录。保留历史版本，稍后轮询稿件。")
         self._worker = threading.Thread(target=self._watch, name="paper-whip-docx", daemon=True)
         self._wake.set()
         self._worker.start()
 
     def stop(self):
-        if self._observer is None:
+        if self._worker is None:
             return
         self._stop.set()
         self._wake.set()
-        self._observer.stop()
-        self._observer.join()
+        if self._observer is not None:
+            self._observer.stop()
+            self._observer.join()
         self._worker.join()
         self._observer = self._worker = None

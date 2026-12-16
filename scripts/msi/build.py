@@ -18,7 +18,6 @@ PRODUCT_NAME = "Paper Whip 论文小皮鞭"
 WIX_NS = "http://schemas.microsoft.com/wix/2006/wi"
 SHORTCUTS = {
     "Paper Whip": "PaperWhip.exe",
-    "Install Dependencies": "Install-Dependencies.cmd",
     "Windows Guide": "Windows.txt",
 }
 
@@ -139,7 +138,9 @@ def build(archive: Path, tools: Path) -> None:
                 if not parts or parts[0] != source.name or ".." in parts or "\\" in item or ":" in item:
                     raise ValueError(f"Unexpected archive path: {item}")
             package.extractall(work)
-        for name in (*SHORTCUTS.values(), "desktop/paper-whip-desktop.exe", "desktop/dist/index.html"):
+        for name in (*SHORTCUTS.values(), "desktop/paper-whip-desktop.exe", "desktop/dist/index.html",
+                     "vendor/git/cmd/git.exe", "vendor/pandoc/pandoc.exe", "vendor/activitywatch/aw-qt.exe",
+                     "licenses/vendor/SHA256SUMS.txt"):
             if not (source / name).is_file():
                 raise ValueError(f"Missing required file: {name}")
         project, files = author(source, version_match[1])
