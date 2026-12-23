@@ -28,6 +28,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from .config import document_workspace, is_manuscript
+from .sqlite_db import connect as connect_db
 
 LOGGER = logging.getLogger(__name__)
 COUNTERS = ("chinese", "english", "total", "tables", "images", "equations")
@@ -357,9 +358,13 @@ class Tracker:
         entries = commits[max(0, start - 1):end]
         requests = "".join(f"{oid}:{MANIFEST}\n" for _, oid in entries)
         stream = BytesIO(self._git("cat-file", "--batch", input=requests.encode("ascii")))
-        with closing(sqlite3.connect(self.data_dir / "tracker.sqlite3")) as database:
-            exists = database.execute("SELECT 1 FROM sqlite_master WHERE name='snapshot_notes'").fetchone()
-            notes = dict(database.execute("SELECT oid, note FROM snapshot_notes")) if exists else {}
+        notes_db = self.data_dir / "tracker.sqlite3"
+        notes = {}
+        if notes_db.exists():
+            with closing(connect_db(notes_db)) as database:
+                exists = database.execute("SELECT 1 FROM sqlite_master WHERE name='snapshot_notes'").fetchone()
+                if exists:
+                    notes = dict(database.execute("SELECT oid, note FROM snapshot_notes"))
         results = []
         previous = None
         for index, (stamp, oid) in enumerate(entries):
@@ -383,7 +388,8 @@ class Tracker:
 
     def note_snapshot(self, oid: str, note: str) -> None:
         self._check_snapshot(oid)
-        with closing(sqlite3.connect(self.data_dir / "tracker.sqlite3", timeout=30)) as db, db:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        with closing(connect_db(self.data_dir / "tracker.sqlite3", wal=True)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS snapshot_notes (oid TEXT PRIMARY KEY, note TEXT NOT NULL)")
             if note:
                 db.execute("INSERT OR REPLACE INTO snapshot_notes VALUES (?, ?)", (oid, note))
@@ -476,7 +482,7 @@ class Tracker:
         if self.inactive:
             return 0
         self.staging.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.data_dir / "tracker.sqlite3", timeout=60)) as lock:
+        with closing(sqlite3.connect(self.data_dir / "scan.sqlite3", timeout=60)) as lock:
             lock.execute("BEGIN IMMEDIATE")
             stamp = datetime.now(self.tz) if now is None else now.astimezone(self.tz)
             with tempfile.TemporaryDirectory(prefix="scan-", dir=self.staging) as temp:

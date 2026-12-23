@@ -1,8 +1,10 @@
 import base64
 import os
 import shutil
+import sqlite3
 import subprocess
 import time
+from contextlib import closing
 from threading import Event
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -226,3 +228,18 @@ def test_selected_file_can_be_temporarily_missing(settings):
     assert tracker.scan(datetime(2026, 12, 9, 9, tzinfo=TZ)) == 1
     current = tracker.day(DAY)
     assert current["current"] == current["previous"]
+
+
+def test_scan_lock_does_not_block_snapshot_notes(settings):
+    draft = settings.paper_dir / "draft.docx"
+    save_draft(draft, "初始文本 initial")
+    tracker = Tracker(settings)
+    assert tracker.scan(datetime(2026, 12, 9, 8, tzinfo=TZ)) == 1
+    oid = tracker.snapshots()["snapshots"][0]["oid"]
+
+    with closing(sqlite3.connect(tracker.data_dir / "scan.sqlite3", timeout=1)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        assert tracker.snapshots()["snapshots"][0]["note"] == ""
+        tracker.note_snapshot(oid, "备注")
+        assert tracker.snapshots()["snapshots"][0]["note"] == "备注"
+        lock.rollback()
