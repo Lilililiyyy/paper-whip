@@ -1,7 +1,9 @@
 """Loopback dashboard, workspace editor and desktop live updates."""
 
 import asyncio
+import logging
 import os
+import sqlite3
 from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -47,6 +49,7 @@ from .workspace import ActivityRuleConflict, PlanDocumentChanged, paper_key
 STATIC_DIR = Path(__file__).with_name("static")
 LOOPBACK = "127.0.0.1"
 MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")
+log = logging.getLogger(__name__)
 
 
 class ActivityRuleEdit(BaseModel):
@@ -257,7 +260,8 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
         services = workspace.active()
         # Reads the mutable ref metadata only. Avoid reparsing every historical revision on every tick.
         ref = services.tracker.repo / "refs" / "heads" / "paper-whip"
-        return (workspace.revision, datetime.now(services.config.tz).date(), _modified(ref),
+        packed = services.tracker.repo / "packed-refs"
+        return (workspace.revision, datetime.now(services.config.tz).date(), _modified(ref), _modified(packed),
                 services.runtime.status(), _modified(services.reports.directory))
 
     def foreground_category():
@@ -273,17 +277,40 @@ def create_app(config, tracker, reports, runtime=None, *, workspace=None, deskto
         include_foreground = socket.query_params.get("foreground") == "1"
         previous_foreground = object()
         interval = 0.5 if include_foreground else 0.75
+        last_error: tuple[tuple[str, str], float] | None = None
+
+        def warn_once(label: str, error: Exception) -> None:
+            nonlocal last_error
+            kind = type(error).__name__
+            key = (label, kind)
+            now = monotonic()
+            if last_error is None or last_error[0] != key or now - last_error[1] >= 30:
+                log.warning("%s，稍后重试（%s）", label, kind)
+                last_error = (key, now)
+
         try:
             while True:
-                current = await run_in_threadpool(signature)
-                if current != previous:
-                    await socket.send_json(await run_in_threadpool(dashboard))
-                    previous = current
+                payload = None
+                next_signature = previous
+                try:
+                    current = await run_in_threadpool(signature)
+                    if current != previous:
+                        payload = await run_in_threadpool(dashboard)
+                        next_signature = current
+                except (RuntimeError, OSError, sqlite3.Error) as error:
+                    warn_once("实时看板读取暂时失败", error)
+                if payload is not None:
+                    await socket.send_json(payload)
+                    previous = next_signature
                 if include_foreground:
-                    category = await run_in_threadpool(foreground_category)
-                    if category != previous_foreground:
-                        await socket.send_json({"type": "foreground", "category": category})
-                        previous_foreground = category
+                    try:
+                        category = await run_in_threadpool(foreground_category)
+                    except (RuntimeError, OSError, sqlite3.Error) as error:
+                        warn_once("前台活动读取暂时失败", error)
+                    else:
+                        if category != previous_foreground:
+                            await socket.send_json({"type": "foreground", "category": category})
+                            previous_foreground = category
                 try:
                     message = await asyncio.wait_for(socket.receive(), timeout=interval)
                 except asyncio.TimeoutError:

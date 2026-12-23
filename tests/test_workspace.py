@@ -213,6 +213,33 @@ def test_foreground_websocket_updates_without_rescanning_dashboard(tmp_path, mon
             assert len(history_reads) == 1
 
 
+def test_live_websocket_recovers_after_transient_history_error(tmp_path, monkeypatch):
+    target = tmp_path / "paper.docx"
+    document(target)
+    settings = Settings(paper_file=target, data_dir=tmp_path / "data", reports_dir=tmp_path / "reports")
+    workspace = Workspace(tmp_path / "config.yaml", settings)
+    services = workspace.active()
+    services.tracker.scan()
+    read_history = services.tracker.history
+    calls = 0
+
+    def flaky_history(start, end):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("git exited with code 3221225794")
+        return read_history(start, end)
+
+    monkeypatch.setattr(services.tracker, "history", flaky_history)
+    app = create_app(settings, services.tracker, services.reports, workspace=workspace)
+    with TestClient(app, base_url="http://127.0.0.1") as web:
+        with web.websocket_connect("ws://127.0.0.1/api/live", headers=ORIGIN) as channel:
+            payload = channel.receive_json()
+            assert "production" in payload
+            assert payload["paper_file"] == str(target)
+    assert calls == 2
+
+
 def test_generate_draft_respects_metadata_privacy(tmp_path, monkeypatch):
     target = tmp_path / "draft.docx"
     document(target)

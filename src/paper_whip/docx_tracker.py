@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import copy
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
@@ -266,6 +268,8 @@ class Tracker:
         self.asset_extensions = {"." + ext.lower().lstrip(".") for ext in config.asset_extensions} - {".docx"}
         self._same_content = {}
         self._missing_since: dict[str, float] = {}
+        self._history_lock = threading.Lock()
+        self._history_cache: OrderedDict[tuple[str | None, date, date], list[dict]] = OrderedDict()
         self._retry = False
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -324,10 +328,21 @@ class Tracker:
     def _head(self) -> str | None:
         if self.inactive or not (self.repo / "HEAD").exists():
             return None
+        loose = self.repo / GIT_REF
+        try:
+            oid = loose.read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            if not (self.repo / "packed-refs").exists():
+                return None
+        except (OSError, UnicodeDecodeError):
+            pass
+        else:
+            if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+                return oid
         return self._git("for-each-ref", "--format=%(objectname)", GIT_REF).decode("ascii").strip() or None
 
-    def _commits(self) -> list[tuple[int, str]]:
-        head = self._head()
+    def _commits(self, head: str | None = None) -> list[tuple[int, str]]:
+        head = self._head() if head is None else head
         if head is None:
             return []
         log = self._git("log", "--topo-order", "--reverse", "--format=%ct %H", head).decode("ascii")
@@ -616,13 +631,26 @@ class Tracker:
 
     def history(self, start: date, end: date) -> list[dict]:
         """Read daily progress for an inclusive date range in one Git history pass."""
-        commits = self._commits()
+        head = self._head()
+        key = (head, start, end)
+        with self._history_lock:
+            cached = self._history_cache.get(key)
+            if cached is not None:
+                self._history_cache.move_to_end(key)
+                return copy.deepcopy(cached)
+        commits = self._commits(head) if head is not None else []
         times = [stamp for stamp, _ in commits]
         manifests = {}
-        return [
+        rows = [
             self._day(start + timedelta(days=offset), commits, times, manifests, False)
             for offset in range((end - start).days + 1)
         ]
+        with self._history_lock:
+            self._history_cache[key] = copy.deepcopy(rows)
+            self._history_cache.move_to_end(key)
+            while len(self._history_cache) > 4:
+                self._history_cache.popitem(last=False)
+        return rows
 
     def last_snapshot(self) -> str | None:
         return self.day(datetime.now(self.tz).date(), include_diff=False)["last_snapshot"]

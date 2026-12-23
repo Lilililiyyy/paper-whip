@@ -243,3 +243,34 @@ def test_scan_lock_does_not_block_snapshot_notes(settings):
         tracker.note_snapshot(oid, "备注")
         assert tracker.snapshots()["snapshots"][0]["note"] == "备注"
         lock.rollback()
+
+
+def test_history_cache_reuses_same_head_and_invalidates_on_scan(settings, monkeypatch):
+    draft = settings.paper_dir / "draft.docx"
+    save_draft(draft, "研究 study")
+    tracker = Tracker(settings)
+    assert tracker.scan(datetime(2026, 12, 9, 8, tzinfo=TZ)) == 1
+    first = tracker.history(DAY, DAY)
+    assert first[0]["current"]["total"] == 12
+
+    calls = []
+    real_git = tracker._git
+
+    def tracked_git(*args, **kwargs):
+        calls.append(args)
+        return real_git(*args, **kwargs)
+
+    monkeypatch.setattr(tracker, "_git", tracked_git)
+    cached = tracker.history(DAY, DAY)
+    assert cached == first
+    assert calls == []
+
+    cached[0]["current"]["total"] = -1
+    assert tracker.history(DAY, DAY)[0]["current"]["total"] == 12
+    assert calls == []
+
+    monkeypatch.setattr(tracker, "_git", real_git)
+    save_draft(draft, "新的研究 study design")
+    assert tracker.scan(datetime(2026, 12, 9, 9, tzinfo=TZ)) == 1
+    updated = tracker.history(DAY, DAY)
+    assert updated[0]["current"]["total"] == 15
