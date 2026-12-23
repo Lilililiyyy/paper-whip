@@ -2,7 +2,7 @@
 
 ## 安装后还需要装 Git、Pandoc 或 ActivityWatch 吗？
 
-v0.4.0 的 Windows MSI 和 ZIP 内置这三项工具。请完整解压 ZIP，并保留 `vendor` 目录。如缺 WebView2，请按启动提示安装。较早版本的依赖要求请查看相应的[发布说明](https://github.com/Lilililiyyy/paper-whip/releases)。初次使用可在[引导](onboarding.md)中点「用示例稿试玩」，程序会在系统文档目录创建独立副本。
+v0.4.0 及以上版本的 Windows MSI 和 ZIP 内置这三项工具。请完整解压 ZIP，并保留 `vendor` 目录。如缺 WebView2，请按启动提示安装。较早版本的依赖要求请查看相应的[发布说明](https://github.com/Lilililiyyy/paper-whip/releases)。初次使用可在[引导](onboarding.md)中点「用示例稿试玩」，程序会在系统文档目录创建独立副本。
 
 ## 为什么原稿有几万字，今天却显示零？
 

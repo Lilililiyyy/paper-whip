@@ -9,7 +9,7 @@
 本版未签名。请从可信来源下载，并把以下命令的结果与发布页提供的 `.msi.sha256` 比对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.4.0-windows-x64.msi
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.4.1-windows-x64.msi
 ```
 
 ## 从源码生成 MSI

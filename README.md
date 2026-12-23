@@ -6,7 +6,7 @@
   <p><strong><a href="https://github.com/Lilililiyyy/paper-whip/releases">到 GitHub Releases 下载</a></strong>　 /　 <a href="docs/onboarding.md">第一次使用</a>　 /　 <a href="PRIVACY.md">数据与隐私</a>　 /　 <a href="docs/guide.md">源码运行</a>　 /　 <a href="README_EN.md">English</a></p>
 </div>
 
-**v0.4.0 下载**　[MSI 安装版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.0/Paper-Whip-0.4.0-windows-x64.msi) · [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.0/Paper-Whip-0.4.0-windows-x64.zip) · [升级与校验说明](docs/release-v040.md)
+**v0.4.1 下载**　[MSI 安装版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.1/Paper-Whip-0.4.1-windows-x64.msi) · [ZIP 解压版](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.1/Paper-Whip-0.4.1-windows-x64.zip) · [升级与校验说明](docs/release-v041.md)
 
 以下演示使用虚构稿件和活动记录。
 
@@ -21,7 +21,7 @@
 
 ## 第一次使用
 
-1. **安装或解压。** 选择 [MSI 安装版](docs/msi.md)，或将 [ZIP 解压版](docs/windows.md)完整解压后双击 `PaperWhip.exe`。v0.4.0 内置 Git、Pandoc 和 ActivityWatch。
+1. **安装或解压。** 选择 [MSI 安装版](docs/msi.md)，或将 [ZIP 解压版](docs/windows.md)完整解压后双击 `PaperWhip.exe`。v0.4.1 内置 Git、Pandoc 和 ActivityWatch。
 2. **选稿，或先试玩。** 初次引导里点「用示例稿试玩」，选一个学科模板，再确认目标和提醒语气。点「打开样稿」，就能编辑放在「文档 / 论文小皮鞭」的副本。
 3. **按 Ctrl + S。** 首次快照只记录起点。改几行保存，等几秒就能看到净增。按[样稿练习](docs/sample.md)补上 120 字、1 张图和 1 个表格，今日进度就到 80%。
 4. **专注或收工。** 在悬浮栏选 25 分钟或 300 字冲刺。收工时到「进度与日报」看热力图，生成 PNG 战报、复制组会周报或找回历史稿件。
@@ -34,7 +34,7 @@
 安装包未签名。下载后，按实际文件名执行下列命令，将结果与发布页对应的 `.sha256` 文件比对。若电脑缺少 WebView2，可按启动提示打开微软官方下载页。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.4.0-windows-x64.msi
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Paper-Whip-0.4.1-windows-x64.msi
 ```
 
 升级前请先从托盘退出，并另行备份论文和本机历史。遇到进度不刷新、WPS 云文档同步或监督采集问题，请看[常见问题](docs/faq.md)。

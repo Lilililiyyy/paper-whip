@@ -9,11 +9,11 @@
 
 Paper Whip compares saved versions of a single manuscript or a folder of chapters. A floating panel shows today's target, the overall target and the time left. The workspace turns document headings into chapters and tasks.
 
-**Windows x64 v0.4.0** · [MSI installer](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.0/Paper-Whip-0.4.0-windows-x64.msi) · [Portable ZIP](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.0/Paper-Whip-0.4.0-windows-x64.zip) · [Release notes and checksums](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.4.0)
+**Windows x64 v0.4.1** · [MSI installer](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.1/Paper-Whip-0.4.1-windows-x64.msi) · [Portable ZIP](https://github.com/Lilililiyyy/paper-whip/releases/download/v0.4.1/Paper-Whip-0.4.1-windows-x64.zip) · [Release notes and checksums](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.4.1)
 
 ## Try it with a sample
 
-1. Choose an MSI or ZIP from [GitHub Releases](https://github.com/Lilililiyyy/paper-whip/releases). The packages are unsigned, so check the published SHA-256 before installation. For a ZIP, extract the whole folder and run `PaperWhip.exe`. The v0.4.0 package bundles MinGit, Pandoc and ActivityWatch. Install Microsoft Edge WebView2 if prompted. For a source checkout, see the [build instructions](docs/guide.md).
+1. Choose an MSI or ZIP from [GitHub Releases](https://github.com/Lilililiyyy/paper-whip/releases). The packages are unsigned, so check the published SHA-256 before installation. For a ZIP, extract the whole folder and run `PaperWhip.exe`. The v0.4.1 package bundles MinGit, Pandoc and ActivityWatch. Install Microsoft Edge WebView2 if prompted. For a source checkout, see the [build instructions](docs/guide.md).
 2. In the [first-run wizard](docs/onboarding.md), click **用示例稿试玩** to create a copy of the [sample](docs/example/paper-whip-demo.docx) in your Documents folder. Choose an academic discipline, target, deadline and reminder style. The first snapshot is your baseline.
 3. Click **打开样稿**, edit the copy in Word or WPS and save it. After a few seconds, expand the floating panel. Click **总结今日** for a daily report.
 

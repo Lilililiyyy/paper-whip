@@ -1,6 +1,6 @@
 # 论文小皮鞭（Paper Whip）使用与开发指南
 
-Paper Whip 在 Windows 上跟踪 Word 或 WPS 保存的 `.docx` 稿件。你可以选择一份总稿，也可以把各章分成多份文件，合并统计字数和图表。本文对应 v0.4.0，旧版本请以各自的[发布说明](https://github.com/Lilililiyyy/paper-whip/releases)为准。
+Paper Whip 在 Windows 上跟踪 Word 或 WPS 保存的 `.docx` 稿件。你可以选择一份总稿，也可以把各章分成多份文件，合并统计字数和图表。本文对应 v0.4.1，旧版本请以各自的[发布说明](https://github.com/Lilililiyyy/paper-whip/releases)为准。
 
 ## 第一次使用
 
