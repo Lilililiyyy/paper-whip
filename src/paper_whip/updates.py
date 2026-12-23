@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .workspace import Workspace, _write
 
 
-CURRENT_VERSION = "0.4.0"
+CURRENT_VERSION = "0.4.1"
 REPOSITORY = "Lilililiyyy/paper-whip"
 LATEST_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 PAGES = {

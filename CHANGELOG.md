@@ -1,5 +1,12 @@
 # 版本记录
 
+## [Paper Whip v0.4.1 论文小皮鞭](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.4.1)
+
+- 为监督记录、写作计划、日报索引和快照备注启用 SQLite WAL 模式与忙等待超时，减少并发读写时的 `database is locked` 报错。
+- 将稿件扫描的跨进程锁独立到 `scan.sqlite3`，查看历史版本与编辑备注不再被正在进行的 Word/Pandoc 扫描阻塞。
+- 缓存同一提交下的 Git 写作历史读取，并在实时看板 WebSocket（`/api/live`）遇到瞬时 Git 或数据库错误时降级重试，避免频繁断连。
+- 更新检查默认尊重系统代理，在代理不可用或缺少 SOCKS 依赖时自动回退直连，并记录不含敏感信息的失败日志。
+
 ## [Paper Whip v0.4.0 论文小皮鞭](https://github.com/Lilililiyyy/paper-whip/releases/tag/v0.4.0)
 
 - Windows 安装包与解压包内置 MinGit、Pandoc、ActivityWatch。启动时尝试运行采集器，托盘退出时回收本次启动的内置实例。
