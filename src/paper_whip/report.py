@@ -1,6 +1,5 @@
 import logging
 import re
-import sqlite3
 import tempfile
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
@@ -12,6 +11,7 @@ from .config import Settings
 from .llm import LanguageModel
 from .notifier import push_report
 from .progress import artifact_progress, progress
+from .sqlite_db import connect as connect_db
 
 log = logging.getLogger(__name__)
 COUNTS = {"total": "等效字数", "chinese": "中文字符", "english": "英文单词", "tables": "表格", "images": "文内图片", "equations": "公式"}
@@ -69,11 +69,11 @@ class Reports:
         self.directory.mkdir(parents=True, exist_ok=True)
         config.document_data_dir.mkdir(parents=True, exist_ok=True)
         self.database = config.document_data_dir / "reports.sqlite3"
-        with closing(self._connect()) as database, database:
+        with closing(self._connect(wal=True)) as database, database:
             database.execute("CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, generated_at TEXT NOT NULL, final INTEGER NOT NULL, pushed INTEGER NOT NULL)")
 
-    def _connect(self):
-        return sqlite3.connect(self.database, timeout=max(45, self.config.llm_timeout + 20))
+    def _connect(self, *, wal: bool = False):
+        return connect_db(self.database, timeout=max(45, self.config.llm_timeout + 20), wal=wal)
 
     def _path(self, day: date) -> Path:
         return self.directory / f"{day.isoformat()}.md"

@@ -8,6 +8,7 @@ from time import monotonic
 from .coach import Presentation, feedback, research_rule
 from .notifier import toast
 from .progress import progress
+from .sqlite_db import connect as connect_db
 from .supervision import CHECKPOINT_SECONDS, Supervision
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ class Runtime:
         scope = None if config.single_document_only and config.tracked_path is None else self._document_key
         self.supervision = Supervision(self.database, scope)
         self.reports.supervision = self.supervision
-        with closing(sqlite3.connect(self.database)) as database, database:
+        with closing(connect_db(self.database, wal=True)) as database, database:
             database.execute("CREATE TABLE IF NOT EXISTS alerts (at TEXT NOT NULL, kind TEXT NOT NULL)")
             database.execute(
                 """CREATE TABLE IF NOT EXISTS supervision_summaries (
@@ -58,7 +59,7 @@ class Runtime:
         return datetime.now(self.config.tz)
 
     def _load_summaries(self):
-        with closing(sqlite3.connect(self.database)) as database:
+        with closing(connect_db(self.database)) as database:
             rows = database.execute(
                 "SELECT day, requested_at, state FROM supervision_summaries WHERE document = ?",
                 (self._document_key,),
@@ -280,7 +281,7 @@ class Runtime:
                 self._episode_alerts.add("light")
             self._episode_alerts.add(notice)
             self._last_alert[notice] = delivered_at
-            with closing(sqlite3.connect(self.database)) as database, database:
+            with closing(connect_db(self.database)) as database, database:
                 database.execute("INSERT INTO alerts VALUES (?, ?)", (delivered_at.isoformat(), notice))
 
     def request_report(self, now=None):
@@ -295,7 +296,7 @@ class Runtime:
             previous = self._summaries.get(today)
             if previous and previous[1] == "pending":
                 return
-            with closing(sqlite3.connect(self.database)) as database, database:
+            with closing(connect_db(self.database)) as database, database:
                 database.execute(
                     "INSERT OR REPLACE INTO supervision_summaries VALUES (?, ?, ?, 'pending')",
                     (self._document_key, today.isoformat(), now.isoformat()),
@@ -324,7 +325,7 @@ class Runtime:
         with self._lock:
             if self._stop.is_set() or self._summaries.get(day) != (requested, "pending"):
                 return
-            with closing(sqlite3.connect(self.database)) as database, database:
+            with closing(connect_db(self.database)) as database, database:
                 database.execute(
                     "UPDATE supervision_summaries SET state = ? WHERE document = ? AND day = ? AND requested_at = ?",
                     (result, self._document_key, day.isoformat(), requested.isoformat()),

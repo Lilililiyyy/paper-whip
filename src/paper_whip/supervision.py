@@ -1,11 +1,12 @@
 """Persist the supervision switch separately from observed online intervals."""
 
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+
+from .sqlite_db import connect as connect_db
 
 
 CHECKPOINT_SECONDS = 5
@@ -26,7 +27,7 @@ class Supervision:
         self._lock = RLock()
         self._current: _Interval | None = None
         self._revision = 0
-        with closing(sqlite3.connect(database)) as connection, connection:
+        with closing(connect_db(database, wal=True)) as connection, connection:
             connection.execute("CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS supervision_intervals (
@@ -80,7 +81,7 @@ class Supervision:
         with self._lock:
             if self._current is not None:
                 return
-            with closing(sqlite3.connect(self.database)) as connection, connection:
+            with closing(connect_db(self.database)) as connection, connection:
                 connection.execute("UPDATE supervision_intervals SET ended_at = last_seen WHERE ended_at IS NULL")
                 enabled = self._read_enabled(connection)
                 current = self._open(connection, now.timestamp()) if enabled else None
@@ -94,7 +95,7 @@ class Supervision:
                 return False
             stamp = now.timestamp()
             current = self._current
-            with closing(sqlite3.connect(self.database)) as connection, connection:
+            with closing(connect_db(self.database)) as connection, connection:
                 connection.execute(
                     "INSERT OR REPLACE INTO preferences (key, value) VALUES ('supervision_enabled', ?)",
                     ("1" if enabled else "0",),
@@ -123,7 +124,7 @@ class Supervision:
             if current is None or stamp <= current.last_seen:
                 return False
             interrupted = stamp - current.last_seen > MAX_CHECKPOINT_GAP
-            with closing(sqlite3.connect(self.database)) as connection, connection:
+            with closing(connect_db(self.database)) as connection, connection:
                 if interrupted:
                     self._close(connection, current, current.last_seen)
                     current = self._open(connection, stamp)
@@ -144,7 +145,7 @@ class Supervision:
             current = self._current
             if current is None:
                 return
-            with closing(sqlite3.connect(self.database)) as connection, connection:
+            with closing(connect_db(self.database)) as connection, connection:
                 self._close(connection, current, self._online_end(current, now.timestamp()))
             self._current = None
             self._revision += 1
@@ -154,7 +155,7 @@ class Supervision:
         if self.document is None or start.timestamp() >= end.timestamp():
             return []
         first, last = start.timestamp(), end.timestamp()
-        with closing(sqlite3.connect(self.database)) as connection:
+        with closing(connect_db(self.database)) as connection:
             rows = connection.execute(
                 """SELECT started_at, COALESCE(ended_at, last_seen) FROM supervision_intervals
                    WHERE document = ? AND started_at < ? AND COALESCE(ended_at, last_seen) > ?

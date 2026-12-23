@@ -1,4 +1,5 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from paper_whip.config import Settings
 from paper_whip.runtime import Runtime
+from paper_whip.sqlite_db import connect as connect_db
 from paper_whip.supervision import Supervision
 
 
@@ -95,3 +97,35 @@ def test_archive_worker_wakes_at_local_midnight(tmp_path):
     assert checks == [start, midnight]
     assert archives == [(start.date(), midnight, [(start, midnight)])]
     assert runtime.status()["supervision_enabled"]
+
+
+def test_sqlite_wal_mode_busy_timeout_and_concurrent_reads_writes(tmp_path):
+    database = tmp_path / "runtime.sqlite3"
+    store = Supervision(database, "paper")
+    with closing(connect_db(database)) as connection:
+        assert not connection.in_transaction
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert connection.execute("PRAGMA busy_timeout").fetchone()[0] >= 30000
+
+    start = datetime(2026, 12, 10, 9, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    store.set_enabled(True, start)
+    store.checkpoint(start + timedelta(seconds=1))
+
+    def write_checkpoints():
+        for step in range(2, 51):
+            store.checkpoint(start + timedelta(seconds=step))
+
+    def read_intervals():
+        end = start + timedelta(minutes=5)
+        for _ in range(50):
+            assert store.intervals(start, end)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [
+            pool.submit(write_checkpoints),
+            pool.submit(read_intervals),
+            pool.submit(read_intervals),
+            pool.submit(read_intervals),
+        ]
+        for future in futures:
+            future.result()

@@ -1,7 +1,6 @@
 import json
 import logging
 import re
-import sqlite3
 import unicodedata
 from contextlib import closing
 from datetime import date
@@ -11,6 +10,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 from .llm import ModelFailure
+from .sqlite_db import connect as connect_db
 
 
 log = logging.getLogger(__name__)
@@ -132,16 +132,16 @@ class PlanStore:
     def __init__(self, data_dir: Path):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.path = data_dir / "plans.sqlite3"
-        with closing(sqlite3.connect(self.path)) as database, database:
+        with closing(connect_db(self.path, wal=True)) as database, database:
             database.execute("CREATE TABLE IF NOT EXISTS plans (document TEXT PRIMARY KEY, body TEXT NOT NULL)")
 
     def read(self, key: str) -> PaperPlan | None:
-        with closing(sqlite3.connect(self.path)) as database:
+        with closing(connect_db(self.path)) as database:
             row = database.execute("SELECT body FROM plans WHERE document = ?", (key,)).fetchone()
         return PaperPlan.model_validate_json(row[0]) if row else None
 
     def save(self, key: str, plan: PaperPlan) -> None:
-        with closing(sqlite3.connect(self.path)) as database, database:
+        with closing(connect_db(self.path)) as database, database:
             database.execute("INSERT OR REPLACE INTO plans VALUES (?, ?)", (key, plan.model_dump_json()))
 
 
