@@ -125,3 +125,55 @@ def test_open_never_accepts_a_url_and_requires_same_origin(updates, monkeypatch)
     for page in ("releases", "feedback"):
         assert web.post("/api/updates/open", headers=ORIGIN, json={"page": page}).is_success
     assert opened == [PAGES["releases"], PAGES["feedback"]] and not requests
+
+
+@pytest.mark.parametrize("proxy_error", [ImportError("socksio missing"), httpx.ProxyError("proxy down")])
+def test_update_check_uses_system_proxy_and_falls_back_to_direct(updates, monkeypatch, proxy_error):
+    web, requests, _ = updates
+    seen_trust_env = []
+    real_client = httpx.Client
+
+    def client_factory(*args, **kwargs):
+        trust_env = kwargs.get("trust_env")
+        seen_trust_env.append(trust_env)
+        if trust_env:
+            raise proxy_error
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr("paper_whip.updates.httpx.Client", client_factory)
+    response = web.post("/api/updates/check", headers=ORIGIN, json=MANUAL)
+    assert response.is_success and response.json()["available"] and response.json()["latest"] == "0.10.2"
+    assert seen_trust_env == [True, False]
+    request, = requests
+    assert "authorization" not in request.headers and "cookie" not in request.headers
+
+
+def test_update_check_logs_failures_without_secrets(updates, monkeypatch, caplog):
+    web, _requests, _ = updates
+    seen_trust_env = []
+    real_client = httpx.Client
+
+    def client_factory(*args, **kwargs):
+        seen_trust_env.append(kwargs.get("trust_env"))
+        return real_client(*args, **kwargs)
+
+    def forbidden(_transport, request):
+        return httpx.Response(403, json={"message": "synthetic-secret private-body"})
+
+    monkeypatch.setattr("paper_whip.updates.httpx.Client", client_factory)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
+    caplog.set_level("WARNING", logger="paper_whip.updates")
+    result = web.post("/api/updates/check", headers=ORIGIN, json=MANUAL).json()
+    assert result["failed"] and seen_trust_env == [True]
+    assert "HTTP 403" in caplog.text
+    assert "synthetic-secret" not in caplog.text and "private-body" not in caplog.text
+
+    def offline(_transport, request):
+        raise httpx.ConnectError("synthetic-secret private-error")
+
+    caplog.clear()
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", offline)
+    result = web.post("/api/updates/check", headers=ORIGIN, json=MANUAL).json()
+    assert result["failed"]
+    assert "ConnectError" in caplog.text
+    assert "synthetic-secret" not in caplog.text and "private-error" not in caplog.text

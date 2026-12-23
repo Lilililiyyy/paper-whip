@@ -1,5 +1,6 @@
 """Opt-in, metadata-only release checks. The browser can only open fixed GitHub pages."""
 
+import logging
 import os
 import re
 from datetime import date, datetime
@@ -22,6 +23,7 @@ PAGES = {
     "feedback": f"https://github.com/{REPOSITORY}/issues/new/choose",
 }
 VERSION = r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"
+log = logging.getLogger(__name__)
 
 
 class UpdateState(BaseModel):
@@ -69,9 +71,18 @@ def _save_state(path: Path, state: UpdateState) -> None:
         raise ValueError("无法保存更新设置，请检查数据目录的写入权限。") from None
 
 
+def _get_latest() -> httpx.Response:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Paper-Whip"}
+    try:
+        with httpx.Client(timeout=6, follow_redirects=False, trust_env=True) as client:
+            return client.get(LATEST_URL, headers=headers)
+    except (ImportError, ValueError, httpx.ProxyError):
+        with httpx.Client(timeout=6, follow_redirects=False, trust_env=False) as client:
+            return client.get(LATEST_URL, headers=headers)
+
+
 def _latest() -> str:
-    response = httpx.get(LATEST_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "Paper-Whip"},
-                         timeout=6, follow_redirects=False, trust_env=False)
+    response = _get_latest()
     response.raise_for_status()
     data = response.json()
     if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
@@ -103,7 +114,11 @@ def register_updates(app: FastAPI, workspace: Workspace, checked) -> None:
                 _save_state(path, state)
                 try:
                     state.latest = _latest()
-                except (httpx.HTTPError, ValueError):
+                except httpx.HTTPStatusError as error:
+                    log.warning("检查更新失败（HTTP %s）", error.response.status_code)
+                    return state.public()
+                except (httpx.HTTPError, ValueError) as error:
+                    log.warning("检查更新失败（%s）", type(error).__name__)
                     return state.public()
                 state.failed = False
                 _save_state(path, state)
